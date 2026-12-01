@@ -78,7 +78,7 @@ run "backup_tag" {
 run "tag_other_than_backup" {
   command = plan
   variables {
-    tags = { "psd:backup" = "daily-14d", "psd:owner" = "someone" }
+    tags = { "psd:backup" = "daily-14d", "psd:owner" = "none" }
   }
   expect_failures = [var.tags]
 }
