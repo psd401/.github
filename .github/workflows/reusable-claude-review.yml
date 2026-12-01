@@ -81,6 +81,39 @@ jobs:
             exit 1
           fi
 
+      # The review action refuses to run when the workflow file that called it
+      # differs from the default branch's copy ("Workflow validation failed
+      # ... Skipping action"), and the job then passed with no review
+      # (PSD401/.github#124: eleven PRs on 2026-11-26). A PR that changes only
+      # that file still passes, so a pin bump can merge. A PR that changes it
+      # along with anything else fails here, because the other files would
+      # merge unreviewed (decision: Kris, 2026-12-01).
+      # github.workflow_ref names the caller's file: the github context
+      # describes the run, and the run is the caller's.
+      - name: Refuse a PR that changes the review workflow along with other files
+        env:
+          GH_TOKEN: ${{ github.token }}
+          PR: ${{ github.event.pull_request.number }}
+        run: |
+          caller=${GITHUB_WORKFLOW_REF#*/*/}
+          caller=${caller%%@*}
+          case "$caller" in
+            .github/workflows/*.yml | .github/workflows/*.yaml) ;;
+            *)
+              echo "::warning::Can't tell which workflow file called this review (GITHUB_WORKFLOW_REF is '$GITHUB_WORKFLOW_REF'), so the check for a changed review workflow did not run."
+              exit 0
+              ;;
+          esac
+          files=$(gh api --paginate "repos/$GITHUB_REPOSITORY/pulls/$PR/files" --jq '.[] | .filename, (.previous_filename // empty)')
+          if printf '%s\n' "$files" | grep -Fxq -- "$caller"; then
+            other=$(printf '%s\n' "$files" | grep -Fxv -c -- "$caller" || true)
+            if [ "$other" -gt 0 ]; then
+              echo "::error::This PR changes $caller and $other other file(s). The review action will not run on a PR that changes the workflow that calls it, so the other files would merge unreviewed. Move the change to $caller into its own PR, or have a person review this one and merge it with an admin bypass."
+              exit 1
+            fi
+            echo "This PR changes only $caller. The review action does not run on a PR that changes the workflow that calls it, so this PR is not reviewed; the check passes." >> "$GITHUB_STEP_SUMMARY"
+          fi
+
       # Generated wiki PRs (openwiki/ only) aren't reviewed: they're capped to
       # docs, and a 38-file wiki rebuild ran the reviewer out of turns
       # (psd-device-repair-manager#13, 2026-10-08). Decision: Kris, 2026-10-08.

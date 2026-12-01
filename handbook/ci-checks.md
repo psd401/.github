@@ -34,6 +34,10 @@ comment. Minor notes are your call.
   reviewer sees both sides. Don't silently ignore a Critical finding.
 - It doesn't review Dependabot PRs, because there's no point reviewing a version
   bump.
+- It can't review a PR that changes the workflow file that calls it (usually
+  `.github/workflows/claude-review.yml`). A PR that changes only that file passes
+  without a review. A PR that changes it along with other files fails the check:
+  move the workflow change into its own PR.
 
 ## license-check
 
