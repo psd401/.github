@@ -373,3 +373,120 @@ def test_prompt_names_only_this_pr():
     assert "Review only this" in prompt
     assert f"gh pr comment {PR_NUMBER}" in prompt
     assert "gh pr list" not in prompt and "gh issue" not in prompt
+
+
+# --- a PR that changes the review workflow (PSD401/.github#124) -------------
+#
+# The action will not run on a PR that changes the workflow that calls it, and
+# the job used to pass with no review. The guard step fails a PR that changes
+# that file along with anything else, and lets a PR that changes only it pass.
+
+GUARD = "Refuse a PR that changes the review workflow along with other files"
+CALLER = ".github/workflows/claude-review.yml"
+GUARD_EXPR = {
+    "${{ github.token }}": "token",
+    "${{ github.event.pull_request.number }}": "7",
+}
+
+
+def run_guard(tmp_path, files, workflow_ref=f"psd401/some-repo/{CALLER}@refs/pull/7/merge"):
+    """Run the guard step with a stub gh that answers the PR-files call with
+    files, one name per line, as the step's --jq would print them."""
+    s = step_named(GUARD)
+    script = tmp_path / "guard.sh"
+    script.write_text(s["run"])
+    listing = tmp_path / "files.txt"
+    listing.write_text("".join(f"{f}\n" for f in files))
+    calls = tmp_path / "gh-calls.txt"
+    bindir = tmp_path / "bin"
+    bindir.mkdir(exist_ok=True)
+    calls.unlink(missing_ok=True)
+    gh = bindir / "gh"
+    gh.write_text(f'#!/bin/bash\nprintf \'%s\\n\' "$*" >> {shlex.quote(str(calls))}\ncat {shlex.quote(str(listing))}\n')
+    gh.chmod(0o755)
+    summary = tmp_path / "guard-summary.md"
+    summary.unlink(missing_ok=True)
+    env = {"PATH": f"{bindir}:/usr/bin:/bin", "GITHUB_STEP_SUMMARY": str(summary),
+           "GITHUB_REPOSITORY": "psd401/some-repo", "GITHUB_WORKFLOW_REF": workflow_ref}
+    for var, expr in (s.get("env") or {}).items():
+        assert expr in GUARD_EXPR, f"env {var} uses {expr}, which these tests don't model"
+        env[var] = GUARD_EXPR[expr]
+    proc = subprocess.run(["bash", "-e", str(script)], env=env, cwd=tmp_path,
+                          capture_output=True, text=True, timeout=30)
+    return (proc.returncode, proc.stdout, proc.stderr,
+            summary.read_text() if summary.exists() else "",
+            calls.read_text() if calls.exists() else "")
+
+
+def test_guard_runs_before_the_review_and_before_the_openwiki_skip():
+    names = [s.get("name") for s in steps()]
+    assert names.index(GUARD) < names.index("Skip OpenWiki-only PRs") < names.index("Run Claude Code Review")
+    assert "if" not in step_named(GUARD), "the guard must not be conditional"
+    assert "continue-on-error" not in step_named(GUARD)
+
+
+def test_caller_plus_another_file_fails(tmp_path):
+    code, out, _, summary, calls = run_guard(tmp_path, [CALLER, "src/app.py"])
+    assert code == 1
+    assert out.startswith("::error::") and CALLER in out and "1 other file(s)" in out
+    assert summary == ""
+    assert "repos/psd401/some-repo/pulls/7/files" in calls
+
+
+@pytest.mark.parametrize("others", [
+    [".github/workflows/psd-ci.yml", ".github/workflows/security-scan.yml"],
+    ["openwiki/index.md"],
+    ["README.md", "src/a.py", "src/b.py"],
+])
+def test_caller_plus_any_other_files_fails_and_counts_them(tmp_path, others):
+    code, out, _, _, _ = run_guard(tmp_path, [CALLER, *others])
+    assert code == 1
+    assert f"{len(others)} other file(s)" in out
+
+
+def test_caller_alone_passes_and_says_it_was_not_reviewed(tmp_path):
+    code, out, _, summary, _ = run_guard(tmp_path, [CALLER])
+    assert code == 0
+    assert "::" not in out
+    assert CALLER in summary and "not reviewed" in summary
+
+
+@pytest.mark.parametrize("files", [
+    ["src/app.py"],
+    [".github/workflows/psd-ci.yml"],
+    ["docs/.github/workflows/claude-review.yml"],
+    [".github/workflows/claude-review.yml.bak"],
+    [],
+])
+def test_a_pr_that_leaves_the_caller_alone_is_untouched(tmp_path, files):
+    code, out, _, summary, _ = run_guard(tmp_path, files)
+    assert code == 0
+    assert out == "" and summary == ""
+
+
+def test_a_rename_of_the_caller_counts_as_changing_it(tmp_path):
+    # The step asks for previous_filename too, so a renamed caller appears as
+    # two names: the new one and the old one.
+    code, out, _, _, _ = run_guard(tmp_path, [".github/workflows/review.yml", CALLER])
+    assert code == 1 and "1 other file(s)" in out
+    assert "previous_filename" in step_named(GUARD)["run"]
+
+
+def test_the_caller_name_comes_from_the_run_not_from_a_fixed_name(tmp_path):
+    ref = "psd401/some-repo/.github/workflows/claude-code-review.yml@refs/pull/7/merge"
+    code, out, _, _, _ = run_guard(tmp_path, [".github/workflows/claude-code-review.yml", "a.py"], workflow_ref=ref)
+    assert code == 1 and ".github/workflows/claude-code-review.yml" in out
+    code, out, _, _, _ = run_guard(tmp_path, [CALLER, "a.py"], workflow_ref=ref)
+    assert code == 0 and out == ""
+
+
+@pytest.mark.parametrize("ref", ["", "garbage", "psd401/some-repo/scripts/x.sh@refs/heads/main"])
+def test_an_unreadable_workflow_ref_warns_and_does_not_block(tmp_path, ref):
+    code, out, _, _, calls = run_guard(tmp_path, [CALLER, "a.py"], workflow_ref=ref)
+    assert code == 0
+    assert out.startswith("::warning::")
+    assert calls == "", "no API call when the caller is unknown"
+
+
+def test_guard_reads_its_inputs_only_through_env():
+    assert "${{" not in step_named(GUARD)["run"]
