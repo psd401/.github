@@ -36,3 +36,19 @@ variable "policy_statements" {
   type        = list(any)
   default     = []
 }
+
+variable "tags" {
+  description = "Tags on the bucket itself, merged over the caller's provider default_tags: psd:backup only, set to daily-14d, daily-35d or none (standards/08 \"Backups\"). Every other tag comes from default_tags (08 \"Tags\"). Empty by default; a prod root sets psd:backup."
+  type        = map(string)
+  default     = {}
+
+  validation {
+    condition     = alltrue([for k in keys(var.tags) : k == "psd:backup"])
+    error_message = "tags takes psd:backup only; every other tag comes from the provider's default_tags."
+  }
+
+  validation {
+    condition     = alltrue([for v in values(var.tags) : contains(["daily-14d", "daily-35d", "none"], v)])
+    error_message = "psd:backup is daily-14d, daily-35d or none."
+  }
+}

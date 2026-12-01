@@ -53,6 +53,12 @@ resource "aws_kms_key" "this" {
   deletion_window_in_days = 30
   enable_key_rotation     = true
   policy                  = jsonencode({ Version = "2012-10-17", Statement = local.statements })
+
+  # standards/08 "prevent_destroy": a literal in every environment, since a lifecycle block can't
+  # read a variable. Removing a dev key on purpose means `terraform state rm` first.
+  lifecycle {
+    prevent_destroy = true
+  }
 }
 
 resource "aws_kms_alias" "this" {

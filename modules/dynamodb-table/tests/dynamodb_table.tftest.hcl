@@ -53,3 +53,38 @@ run "range_key_missing_from_attributes" {
   }
   expect_failures = [var.attributes]
 }
+
+run "no_tags_by_default" {
+  command = apply
+  assert {
+    condition     = length(coalesce(aws_dynamodb_table.this.tags, {})) == 0
+    error_message = "no resource tags unless asked; the rest come from the caller's default_tags"
+  }
+}
+
+run "backup_tag" {
+  command = apply
+  variables {
+    tags = { "psd:backup" = "daily-14d" }
+  }
+  assert {
+    condition     = aws_dynamodb_table.this.tags["psd:backup"] == "daily-14d" && length(aws_dynamodb_table.this.tags) == 1
+    error_message = "psd:backup lands on the table (08 Backups)"
+  }
+}
+
+run "tag_other_than_backup" {
+  command = plan
+  variables {
+    tags = { "psd:backup" = "daily-14d", "psd:owner" = "someone" }
+  }
+  expect_failures = [var.tags]
+}
+
+run "backup_value_not_listed" {
+  command = plan
+  variables {
+    tags = { "psd:backup" = "weekly" }
+  }
+  expect_failures = [var.tags]
+}

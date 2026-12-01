@@ -55,3 +55,38 @@ run "extra_statement" {
     error_message = "caller statements follow the TLS deny"
   }
 }
+
+run "no_tags_by_default" {
+  command = apply
+  assert {
+    condition     = length(coalesce(aws_s3_bucket.this.tags, {})) == 0
+    error_message = "no resource tags unless asked; the rest come from the caller's default_tags"
+  }
+}
+
+run "backup_tag" {
+  command = apply
+  variables {
+    tags = { "psd:backup" = "daily-35d" }
+  }
+  assert {
+    condition     = aws_s3_bucket.this.tags["psd:backup"] == "daily-35d" && length(aws_s3_bucket.this.tags) == 1
+    error_message = "psd:backup lands on the bucket (08 Backups)"
+  }
+}
+
+run "tag_other_than_backup" {
+  command = plan
+  variables {
+    tags = { "psd:backup" = "daily-14d", "psd:owner" = "someone" }
+  }
+  expect_failures = [var.tags]
+}
+
+run "backup_value_not_listed" {
+  command = plan
+  variables {
+    tags = { "psd:backup" = "weekly" }
+  }
+  expect_failures = [var.tags]
+}

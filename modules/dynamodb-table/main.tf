@@ -33,4 +33,13 @@ resource "aws_dynamodb_table" "this" {
   }
 
   deletion_protection_enabled = var.deletion_protection
+
+  # psd:backup only (standards/08 "Backups"); every other tag comes from the caller's default_tags.
+  tags = var.tags
+
+  # standards/08 "prevent_destroy": a literal in every environment, since a lifecycle block can't
+  # read a variable. Removing a dev table on purpose means `terraform state rm` first.
+  lifecycle {
+    prevent_destroy = true
+  }
 }
