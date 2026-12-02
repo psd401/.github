@@ -121,7 +121,7 @@ jobs:
           tar -xzf gl.tgz gitleaks
           # Org rules: gitleaks' defaults plus student Google accounts (a
           # digit-only local part @edtools.psd401.net is the student number;
-          # FERPA). From discipline's .gitleaks.toml (James Cantonwine),
+          # FERPA). From discipline's .gitleaks.toml (the Director of Research and Assessment),
           # adopted org-wide 2026-10-09. Its 7-digit student-number rule stays
           # opt-in: org-wide it matched 35,353 mostly ordinary numbers.
           # A repo with its own .gitleaks.toml keeps it (passing --config would
