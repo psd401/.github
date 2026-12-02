@@ -41,7 +41,24 @@ variable "ttl_attribute" {
 }
 
 variable "deletion_protection" {
-  description = "On by default; turn it off only to delete the table on purpose."
+  description = "On by default; turn it off only to delete the table on purpose, which also needs the table taken out of state first (the module sets prevent_destroy)."
   type        = bool
   default     = true
+}
+
+variable "tags" {
+  description = "Tags on the table itself, merged over the caller's provider default_tags: psd:backup only, set to daily-14d, daily-35d or none (standards/08 \"Backups\"). Every other tag comes from default_tags (08 \"Tags\"). Empty by default; a prod root sets psd:backup."
+  type        = map(string)
+  default     = {}
+  nullable    = false
+
+  validation {
+    condition     = alltrue([for k in keys(var.tags) : k == "psd:backup"])
+    error_message = "tags takes psd:backup only; every other tag comes from the provider's default_tags."
+  }
+
+  validation {
+    condition     = alltrue([for v in values(var.tags) : contains(["daily-14d", "daily-35d", "none"], v)])
+    error_message = "psd:backup is daily-14d, daily-35d or none."
+  }
 }

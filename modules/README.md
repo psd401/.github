@@ -11,11 +11,11 @@ caller's files and leaves `.terraform/` out, so a skip in a module pulled by git
 
 | Module | What it makes | Checks it meets |
 |---|---|---|
-| `app-key` | One customer-managed key per app per environment, rotation on, alias `alias/<name>`, an inline key policy for the account, CloudWatch Logs (the app's own log groups) and AWS services publishing to the app's topics and queues | CKV_AWS_7, CKV_AWS_33, CKV2_AWS_64; no IAM `*` skips, because the policy isn't an identity policy document |
+| `app-key` | One customer-managed key per app per environment, `prevent_destroy`, rotation on, alias `alias/<name>`, an inline key policy for the account, CloudWatch Logs (the app's own log groups) and AWS services publishing to the app's topics and queues | CKV_AWS_7, CKV_AWS_33, CKV2_AWS_64; no IAM `*` skips, because the policy isn't an identity policy document |
 | `lambda` | ARM64 function, X-Ray, reserved concurrency, env vars on the key, its log group (30 or 90 days, on the key), a dead-letter queue on the key, and one inline policy on the runtime role for those | CKV_AWS_50, 115, 116, 173, 158, 66, 27 |
 | `sns-topic` | A topic on the key | CKV_AWS_26 |
-| `dynamodb-table` | On-demand table on the key, point-in-time recovery, deletion protection | CKV_AWS_119, CKV_AWS_28 |
-| `s3-bucket` | Bucket on the key with a bucket key, versioning, noncurrent-version expiry, multipart abort, no public access, TLS only, access logs to the account's log bucket | CKV_AWS_145, 18, 21, CKV2_AWS_6, 61 |
+| `dynamodb-table` | On-demand table on the key, point-in-time recovery, deletion protection, `prevent_destroy`, a `psd:backup` tag from `tags` | CKV_AWS_119, CKV_AWS_28 |
+| `s3-bucket` | Bucket on the key with a bucket key, versioning, noncurrent-version expiry, multipart abort, no public access, TLS only, access logs to the account's log bucket, `prevent_destroy`, a `psd:backup` tag from `tags` | CKV_AWS_145, 18, 21, CKV2_AWS_6, 61 |
 
 ## Use
 
@@ -57,8 +57,22 @@ module "worker" {
   Name functions `<app-key name>-<function>` (or the same name for a one-function app); a log
   group outside that prefix needs `log_group_prefixes`, or its logs can't be written.
 - `dynamodb-table` makes no secondary indexes yet.
+- The key, the table and the bucket carry `lifecycle { prevent_destroy = true }` in every
+  environment (standards/08 "prevent_destroy"): a lifecycle block can't read an input, so dev gets
+  it too. A plan that destroys or replaces one fails. To tear one down on purpose, dev included,
+  take it out of state first (`terraform state rm`), then delete it outside Terraform. Removing the
+  module call from the configuration is not stopped by `prevent_destroy` (Terraform docs,
+  "lifecycle"); `stateful.rego` still denies that plan for the table and the bucket unless
+  `exceptions.yml` lists it.
+- `tags` on `dynamodb-table` and `s3-bucket` takes `psd:backup` only (`daily-14d`, `daily-35d` or
+  `none`; `none` needs an `exceptions.yml` entry), per standards/08 "Backups". A prod root sets it;
+  every other tag comes from the provider's `default_tags`, and a key in `tags` overrides the same
+  key there.
 - IAM is eventually consistent: on a first apply, `CreateFunction` can still report that the role
   can't send to the dead-letter queue. Running the apply again clears it.
 - Every module has an offline `terraform test` (`tests/`), run by `iac-tests.yml`
   `app-modules-test`. They check the module's own settings, not AWS behavior; a real plan and
   apply in an app is the test of the key policy and the role policy.
+- `terraform test` can't read a `lifecycle` block, so
+  `scripts/iac/test_app_modules_prevent_destroy.py` (the `iac-tests.yml` pytest job) checks the
+  literal `prevent_destroy = true` on the key, the table and the bucket.
