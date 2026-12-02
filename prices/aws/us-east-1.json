@@ -4480,9 +4480,9 @@
  "secretsmanager_secret_month": 0.4,
  "sources": {
   "AWSELB": {
-   "publication_date": "2026-11-25T15:01:57Z",
+   "publication_date": "2026-11-25T18:58:32Z",
    "url": "https://pricing.us-east-1.amazonaws.com/offers/v1.0/aws/AWSELB/current/us-east-1/index.csv",
-   "version": "20261125150157"
+   "version": "20261125185832"
   },
   "AWSSecretsManager": {
    "publication_date": "2026-11-25T15:01:45Z",
@@ -4505,9 +4505,9 @@
    "version": "20261124231417"
   },
   "AmazonRDS": {
-   "publication_date": "2026-11-24T23:30:28Z",
+   "publication_date": "2026-11-27T00:38:42Z",
    "url": "https://pricing.us-east-1.amazonaws.com/offers/v1.0/aws/AmazonRDS/current/us-east-1/index.csv",
-   "version": "20261124233028"
+   "version": "20261127003842"
   },
   "AmazonRoute53": {
    "publication_date": "2026-11-18T19:15:48Z",
@@ -4515,9 +4515,9 @@
    "version": "20261118191548"
   },
   "AmazonVPC": {
-   "publication_date": "2026-11-25T05:52:56Z",
+   "publication_date": "2026-11-29T20:47:58Z",
    "url": "https://pricing.us-east-1.amazonaws.com/offers/v1.0/aws/AmazonVPC/current/us-east-1/index.csv",
-   "version": "20261125055256"
+   "version": "20261129204758"
   },
   "awskms": {
    "publication_date": "2026-11-25T15:02:14Z",
