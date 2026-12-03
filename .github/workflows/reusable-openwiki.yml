@@ -121,7 +121,7 @@ jobs:
       # auto-merged docs PR is pushed with the App token, which triggers the
       # caller again, so without this each docs merge re-ran the build
       # (psd-standards-canary: 2 extra rounds per change, 2026-10-08; reported
-      # by the Server-Systems Engineer).
+      # by the Server Systems Engineer).
       - name: Check provider secret and skip wiki-only pushes
         id: gate
         env:
