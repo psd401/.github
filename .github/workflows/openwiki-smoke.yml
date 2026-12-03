@@ -1,6 +1,9 @@
 # Smoke test for reusable-openwiki.yml: runs the PR's version of the reusable
 # against psd401/psd-standards-canary with dry_run (no PR, no app token),
 # twice: updating the canary's committed wiki, and building one from scratch.
+# The prompt-rules job checks, without a model call, that the staff-by-role
+# rule (PSD401/.github#149) reaches the patched prompts when on and is absent
+# when off; the canary legs check the "on" path again inside the run.
 # Every OpenWiki pin bump or model change must pass this before merge,
 # because all callers use the reusable at @main.
 name: OpenWiki smoke test
@@ -64,3 +67,32 @@ jobs:
     secrets:
       BEDROCK_API_KEY: ${{ secrets.BEDROCK_API_KEY }}
       PSD_AUTOMATION_APP_PRIVATE_KEY: ${{ secrets.PSD_AUTOMATION_APP_PRIVATE_KEY }}
+
+  prompt-rules:
+    # Pull requests only: a manual run is a model test of another repo.
+    if: github.event_name == 'pull_request'
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+        with:
+          node-version: "22"
+      # Same install as the reusable, minus better-sqlite3's native build,
+      # which the prompt module does not load.
+      - name: Install and patch the locked OpenWiki
+        run: |
+          tool="$RUNNER_TEMP/openwiki-tool"
+          mkdir -p "$tool"
+          cp tools/openwiki/package.json tools/openwiki/package-lock.json "$tool/"
+          (cd "$tool" && npm ci --ignore-scripts --no-audit --no-fund)
+          bash tools/openwiki/patch.sh "$tool"
+      - name: Staff-by-role rule in every prompt when on, in none when off
+        run: |
+          dist="$RUNNER_TEMP/openwiki-tool/node_modules/openwiki/dist"
+          OPENWIKI_PSD_INSTRUCTIONS=$(cat tools/openwiki/staff-by-role.md) node tools/openwiki/check-prompts.mjs "$dist" on
+          node tools/openwiki/check-prompts.mjs "$dist" off
