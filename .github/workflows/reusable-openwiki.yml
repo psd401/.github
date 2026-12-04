@@ -158,7 +158,7 @@ jobs:
       - name: Mint automation app token
         if: steps.gate.outputs.configured == 'true'
         id: app-token
-        uses: actions/create-github-app-token@64ab729a6294000f5aa4a4bc0b73d1f32bc45510 # v3.3.0
+        uses: actions/create-github-app-token@f418cff399f7aef4c2f0ad47e25ca7a6abbdd6fc # v3.4.0
         with:
           client-id: ${{ vars.PSD_AUTOMATION_CLIENT_ID }}
           private-key: ${{ secrets.PSD_AUTOMATION_APP_PRIVATE_KEY }}
@@ -356,7 +356,7 @@ jobs:
       - name: Mint automation app token for the docs PR
         if: steps.gate.outputs.configured == 'true' && !inputs.dry_run
         id: pr-token
-        uses: actions/create-github-app-token@64ab729a6294000f5aa4a4bc0b73d1f32bc45510 # v3.3.0
+        uses: actions/create-github-app-token@f418cff399f7aef4c2f0ad47e25ca7a6abbdd6fc # v3.4.0
         with:
           client-id: ${{ vars.PSD_AUTOMATION_CLIENT_ID }}
           private-key: ${{ secrets.PSD_AUTOMATION_APP_PRIVATE_KEY }}
