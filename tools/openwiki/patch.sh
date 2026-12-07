@@ -78,4 +78,27 @@ patch_once agent/repository-runner.js \
         process.stderr.write(`openwiki: planner hit the submit_plan cap after its plan was accepted; continuing with the accepted plan (${run.state.plan.pages.length} pages)\n`);
     }'
 
-echo "openwiki patched: #871 ENOENT restore; #890 planner cap after an accepted plan; page-failure, rejection and progress logging"
+# 6. District rules in the generator's prompts (PSD401/.github#149). openwiki
+# 0.9.0 has no option for instructions that reach every page: the repo's
+# openwiki/INSTRUCTIONS.md goes to the planner only, which copies what it
+# chooses into each page job, and the planner also reads recent commit
+# messages, which is how a staff name reached a page. Append the text of
+# OPENWIKI_PSD_INSTRUCTIONS, when set, to the planner prompt and to every page
+# worker's prompt. reusable-openwiki.yml sets it from staff-by-role.md unless
+# the caller passes staff_by_role: false; check-prompts.mjs checks the result.
+patch_once agent/repository-prompts.js \
+  'const REPOSITORY_LAYOUT = `' \
+  '// PSD401 patch #6: district rules from reusable-openwiki.yml.
+function psdInstructions() {
+    const text = process.env.OPENWIKI_PSD_INSTRUCTIONS?.trim();
+    return text ? `\n\nDistrict rules (apply to every page):\n${text}\n` : "";
+}
+const REPOSITORY_LAYOUT = `'
+patch_once agent/repository-prompts.js \
+  '${view.wikiGoal ? `Repository OpenWiki instructions:\n${view.wikiGoal}\n` : ""}`;' \
+  '${view.wikiGoal ? `Repository OpenWiki instructions:\n${view.wikiGoal}\n` : ""}${psdInstructions()}`;'
+patch_once agent/repository-prompts.js \
+  'Page-specific global instructions:\n${formatList(job.instructions)}' \
+  'Page-specific global instructions:\n${formatList(job.instructions)}${psdInstructions()}'
+
+echo "openwiki patched: #871 ENOENT restore; #890 planner cap after an accepted plan; page-failure, rejection and progress logging; district rules in planner and page prompts"
