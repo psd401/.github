@@ -11,10 +11,9 @@ Reads every file git tracks in REPO and reports:
               text file outside docs/restricted/ (standards/22 Part E: restricted
               detail lives in docs/restricted/ and nowhere else; tests and
               fixtures use made-up values such as RFC 5737 192.0.2.0/24).
-              Two kinds of MAC are not findings: the RFC 7042 documentation
-              ranges (00:00:5E:00:53:xx and 01:00:5E:90:10:xx), and any locally
-              administered address (second hex digit 2, 6, A or E), which is
-              what a randomized client address is
+              The RFC 7042 documentation MACs (00:00:5E:00:53:xx and
+              01:00:5E:90:10:xx) are the made-up MACs to use and are not
+              findings; every other MAC is, a randomized one included
   wiki-ignore docs/restricted/ exists but .openwikiignore doesn't list it
   image       a Markdown image whose source is an outside URL (standards/22
               rule 3: an image lives with the document that uses it). Status
@@ -63,9 +62,6 @@ MAC = re.compile(r"(?<![0-9A-Fa-f:-])(?:[0-9A-Fa-f]{2}[:-]){5}[0-9A-Fa-f]{2}(?![
 # RFC 7042 section 2.1.2: MAC addresses reserved for documentation, unicast and multicast.
 # They identify no device, so they are the made-up values a test or fixture should use.
 DOC_MAC_PREFIXES = ("00005e0053", "01005e9010")
-# The locally-administered bit of the first octet: set on every randomized (private) client
-# address and on software-assigned addresses. Such an address is not a manufacturer's.
-LOCALLY_ADMINISTERED = "26ae"
 
 MD_IMAGE = re.compile(r"!\[[^\]]*\]\(\s*<?(https?://[^)\s>]+)")
 HTML_IMAGE = re.compile(r"<img\b[^>]*\bsrc\s*=\s*[\"']?(https?://[^\"'\s>]+)", re.IGNORECASE)
@@ -120,15 +116,11 @@ def wiki_ignores_restricted(repo: Path) -> bool:
 
 
 def has_real_mac(line: str) -> bool:
-    """True when the line holds a MAC address that names a piece of hardware.
-
-    Not hardware: the documentation ranges, and any locally administered address
-    (second hex digit 2, 6, A or E), which is what a randomized client address is.
-    """
+    """True when the line holds a MAC address outside the documentation ranges."""
     for pattern in (MAC, MAC_DOTTED):
         for m in pattern.finditer(line):
             digits = re.sub(r"[^0-9a-f]", "", m.group(0).lower())
-            if not digits.startswith(DOC_MAC_PREFIXES) and digits[1] not in LOCALLY_ADMINISTERED:
+            if not digits.startswith(DOC_MAC_PREFIXES):
                 return True
     return False
 
