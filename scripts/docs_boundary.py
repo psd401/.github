@@ -2,7 +2,7 @@
 # ABOUTME: psd-dev-standards standards/22 rule 3 and rule 16 / Part E (CIO decision 2026-11-25). Stdlib only; never prints a matched value.
 """Docs boundary check.
 
-Usage: python3 -I docs_boundary.py REPO [--base SHA] [--domain DOMAIN]...
+Usage: python3 -I docs_boundary.py REPO [--base SHA] [--domain DOMAIN]... [--cloud-ids]
 
 Reads every file git tracks in REPO and reports:
 
@@ -18,6 +18,15 @@ Reads every file git tracks in REPO and reports:
   image       a Markdown image whose source is an outside URL (standards/22
               rule 3: an image lives with the document that uses it). Status
               badges (img.shields.io, badgen.net, .../badge.svg) are exempt.
+  cloud-id    only with --cloud-ids, for a public repo: an AWS account number,
+              a Google Cloud project number, or an Azure or Entra tenant or
+              subscription id, recognised by its shape (an ARN, a registry or
+              sign-in host, a resource path, or a named setting). No path is
+              exempt, Terraform and docs/restricted/ included, and the allow
+              marker does not apply (standards/22 Part E: a public repo
+              carries none). The vendors' documentation examples are skipped.
+              NOT ENFORCED YET: a cloud-id finding is always a warning and
+              never fails a run; no workflow passes --cloud-ids.
 
 With --base, only findings on lines added since BASE fail (exit 1): a pull
 request can't add restricted detail or an outside image, and a repo isn't
@@ -66,6 +75,22 @@ DOC_MAC_PREFIXES = ("00005e0053", "01005e9010")
 MD_IMAGE = re.compile(r"!\[[^\]]*\]\(\s*<?(https?://[^)\s>]+)")
 HTML_IMAGE = re.compile(r"<img\b[^>]*\bsrc\s*=\s*[\"']?(https?://[^\"'\s>]+)", re.IGNORECASE)
 BADGE = re.compile(r"^https?://(?:img\.shields\.io|badgen\.net|[^/]+/[^?#]*badge[^/?#]*\.svg)", re.IGNORECASE)
+
+# Cloud ids by shape (--cloud-ids). Group 1 is the id. A bare 12-digit number or GUID is not
+# matched: without its context it is as likely a count or a request id.
+_GUID = r"[0-9a-f]{8}-(?:[0-9a-f]{4}-){3}[0-9a-f]{12}"
+CLOUD_IDS = [re.compile(p, re.IGNORECASE) for p in (
+    r"\barn:aws[\w-]*:[\w-]*:[\w-]*:(\d{12}):",
+    r"(?<!\d)(\d{12})\.(?:dkr\.ecr|signin\.aws)\b",
+    r"account[_ -]?(?:id|number)\W{0,6}(\d{12})(?!\d)",
+    r"\bprojects/(\d{6,})\b",
+    r"project[_ -]?number\W{0,6}(\d{6,})(?!\d)",
+    r"(?:tenant|subscription|directory)[_ -]?(?:id)?\W{0,8}(" + _GUID + r")",
+    r"(?:/subscriptions/|/tenants/|login\.microsoftonline\.com/)(" + _GUID + r")",
+)]
+# Ids the vendors publish for documentation.
+CLOUD_ID_EXAMPLES = {"123456789012", "111122223333", "444455556666", "000000000000",
+                     "00000000-0000-0000-0000-000000000000"}
 
 
 def git(repo: Path, *args: str) -> str:
@@ -125,7 +150,11 @@ def has_real_mac(line: str) -> bool:
     return False
 
 
-def findings(repo: Path, domains: list[str]) -> list[tuple[str, int, str]]:
+def has_cloud_id(line: str) -> bool:
+    return any(m.group(1).lower() not in CLOUD_ID_EXAMPLES for p in CLOUD_IDS for m in p.finditer(line))
+
+
+def findings(repo: Path, domains: list[str], cloud_ids: bool = False) -> list[tuple[str, int, str]]:
     """(file, line, kind) for every finding; line 0 for a whole-repo finding."""
     hosts = [re.compile(r"(?<![@\w.-])[\w-]+(?:\.[\w-]+)*\." + re.escape(d) + r"\b", re.IGNORECASE)
              for d in domains]
@@ -149,6 +178,8 @@ def findings(repo: Path, domains: list[str]) -> list[tuple[str, int, str]]:
                     if not BADGE.match(url):
                         out.append((rel, n, "image"))
                         break
+            if cloud_ids and has_cloud_id(line):
+                out.append((rel, n, "cloud-id"))
     return out
 
 
@@ -159,6 +190,8 @@ MESSAGE = {
     "wiki-ignore": "docs/restricted/ exists but .openwikiignore doesn't list it (standards/22 Part E)",
     "image": "Markdown image from an outside URL; commit the image next to the document "
              "and use a relative path (standards/22 rule 3)",
+    "cloud-id": "cloud account, project, tenant or subscription id; a public repo carries none "
+                "(standards/22 Part E)",
 }
 
 
@@ -167,29 +200,34 @@ def main(argv: list[str]) -> int:
     if not args:
         print(__doc__.split("\n\n")[1])
         return 2
-    repo, base, domains = Path(args.pop(0)), None, []
+    repo, base, domains, cloud_ids = Path(args.pop(0)), None, [], False
     while args:
         flag = args.pop(0)
         if flag == "--base" and args:
             base = args.pop(0)
         elif flag == "--domain" and args:
             domains.append(args.pop(0))
+        elif flag == "--cloud-ids":
+            cloud_ids = True
         else:
             print(f"unknown argument: {flag}")
             return 2
-    found = findings(repo, domains)
+    found = findings(repo, domains, cloud_ids)
     added = added_lines(repo, base) if base else {}
-    failing = [f for f in found if base and (f[2] == "wiki-ignore" or f[1] in added.get(f[0], ()))]
+    failing = [f for f in found if base and f[2] != "cloud-id"
+               and (f[2] == "wiki-ignore" or f[1] in added.get(f[0], ()))]
     rest = [f for f in found if f not in failing]
     for rel, n, kind in failing:
         loc = f"file={rel}" + (f",line={n}" if n else "")
         print(f"::error {loc}::{MESSAGE[kind]}")
     for rel, n, kind in rest[:MAX_WARNINGS]:
         loc = f"file={rel}" + (f",line={n}" if n else "")
-        print(f"::warning {loc}::{MESSAGE[kind]} (already in the repo; not failing this run)")
+        why = "not enforced yet" if kind == "cloud-id" else "already in the repo"
+        print(f"::warning {loc}::{MESSAGE[kind]} ({why}; not failing this run)")
     counts = {k: sum(1 for f in found if f[2] == k) for k in MESSAGE}
     print(f"docs boundary: {len(failing)} failing, {len(rest)} existing "
-          f"(restricted {counts['restricted']}, image {counts['image']}, wiki-ignore {counts['wiki-ignore']})")
+          f"(restricted {counts['restricted']}, image {counts['image']}, wiki-ignore {counts['wiki-ignore']}"
+          + (f", cloud-id {counts['cloud-id']}" if cloud_ids else "") + ")")
     return 1 if failing else 0
 
 
