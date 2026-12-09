@@ -70,6 +70,23 @@ class Findings(unittest.TestCase):
             ("tests/fixture.py", 3, "restricted"),
         ])
 
+    def test_documentation_macs_are_not_findings(self) -> None:
+        r = Repo()
+        r.write("tests/ok.py", 'A = "00:00:5E:00:53:01"\nB = "00-00-5e-00-53-ff"\nC = "0000.5e00.53a0"\n'
+                               'D = "01:00:5E:90:10:07"\n')
+        r.write("tests/randomized.py", 'A = "02:42:ac:11:00:02"\nB = "0a42.ac11.0002"\n')
+        r.write("tests/bad.py", f'A = "00:00:5E:00:54:01"\nB = "00:00:5E:00:53:01 {MAC}"\nC = "0000.5e00.54a0"\n'
+                                f'D = "00:00:5E:00:53:01 {ADDR}"\n')
+        r.commit()
+        self.assertEqual(sorted(self.kinds(r)), [
+            ("tests/bad.py", 1, "restricted"),
+            ("tests/bad.py", 2, "restricted"),
+            ("tests/bad.py", 3, "restricted"),
+            ("tests/bad.py", 4, "restricted"),
+            ("tests/randomized.py", 1, "restricted"),
+            ("tests/randomized.py", 2, "restricted"),
+        ])
+
     def test_iac_files_and_allow_marker_exempt(self) -> None:
         r = Repo()
         r.write("main.tf", 'cidr_block = "10.0.0.0/16"\n')
