@@ -235,5 +235,19 @@ class CloudIds(unittest.TestCase):
             self.assertNotIn(value, out)
 
 
+
+class NonUtf8Diff(unittest.TestCase):
+    def test_a_diff_with_a_non_utf8_line_is_still_checked(self) -> None:
+        r = Repo()
+        (r.path / "capture.txt").write_bytes(b"serial noise \xcd\xd1\n")
+        base = r.commit()
+        r.write("capture.txt", f"serial noise\nlink up {ADDR}\n")
+        r.commit()
+        code, out = r.run("--base", base)
+        self.assertEqual(code, 1, out)
+        self.assertIn("::error file=capture.txt,line=2::", out)
+        self.assertNotIn(ADDR, out)
+
+
 if __name__ == "__main__":
     unittest.main(verbosity=2)
