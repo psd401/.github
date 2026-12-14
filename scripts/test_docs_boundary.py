@@ -70,6 +70,23 @@ class Findings(unittest.TestCase):
             ("tests/fixture.py", 3, "restricted"),
         ])
 
+    def test_documentation_macs_are_not_findings(self) -> None:
+        r = Repo()
+        r.write("tests/ok.py", 'A = "00:00:5E:00:53:01"\nB = "00-00-5e-00-53-ff"\nC = "0000.5e00.53a0"\n'
+                               'D = "01:00:5E:90:10:07"\n')
+        r.write("tests/randomized.py", 'A = "02:00:5e:a1:b2:c3"\nB = "0a00.5ea1.b2c3"\n')
+        r.write("tests/bad.py", f'A = "02:00:5E:00:53:01"\nB = "00:00:5E:00:53:01 {MAC}"\nC = "0200.5e00.53a0"\n'
+                                f'D = "00:00:5E:00:53:01 {ADDR}"\n')
+        r.commit()
+        self.assertEqual(sorted(self.kinds(r)), [
+            ("tests/bad.py", 1, "restricted"),
+            ("tests/bad.py", 2, "restricted"),
+            ("tests/bad.py", 3, "restricted"),
+            ("tests/bad.py", 4, "restricted"),
+            ("tests/randomized.py", 1, "restricted"),
+            ("tests/randomized.py", 2, "restricted"),
+        ])
+
     def test_iac_files_and_allow_marker_exempt(self) -> None:
         r = Repo()
         r.write("main.tf", 'cidr_block = "10.0.0.0/16"\n')
@@ -168,6 +185,54 @@ class PullRequestMode(unittest.TestCase):
             _, out = r.run(*args)
             for value in (ADDR, MAC, "secret.example.com", "10.20"):
                 self.assertNotIn(value, out, (args, value))
+
+
+ACCOUNT = "210987654321"
+GUID = "1b2c3d4e-5f60-4718-892a-0b1c2d3e4f50"
+
+
+class CloudIds(unittest.TestCase):
+    """--cloud-ids: reported, never failing, no path exempt (not enforced yet)."""
+
+    def test_off_by_default(self) -> None:
+        r = Repo()
+        r.write("a.md", f"arn:aws:iam::{ACCOUNT}:role/x\n")
+        r.commit()
+        self.assertEqual(db.findings(r.path, []), [])
+
+    def test_shapes_found_everywhere_and_examples_skipped(self) -> None:
+        r = Repo()
+        r.write("a.md", f"arn:aws:iam::{ACCOUNT}:role/x\n"
+                        f"{ACCOUNT}.dkr.ecr.us-west-2.amazonaws.com/app\n"
+                        f"aws_account_id = \"{ACCOUNT}\"\n"
+                        "projects/482910573920/locations/us\n"
+                        f"tenant_id: {GUID}\n"
+                        f"/subscriptions/{GUID}/resourceGroups/rg\n"
+                        f"https://login.microsoftonline.com/{GUID}/v2.0\n")
+        r.write("main.tf", f'role = "arn:aws:iam::{ACCOUNT}:role/x"  # docs-boundary: allow\n')
+        r.write("docs/restricted/ids.md", f"arn:aws:s3::{ACCOUNT}:x\n")
+        r.write(".openwikiignore", "docs/restricted/\n")
+        r.write("ok.md", "arn:aws:iam::123456789012:role/x\narn:aws:s3:::bucket/key\n"
+                         "tenant_id: 00000000-0000-0000-0000-000000000000\n"
+                         f"a request id {GUID} and a count of 210987654321 rows\n"
+                         "projects/my-project/locations/us\n")
+        r.commit()
+        self.assertEqual(sorted(db.findings(r.path, [], cloud_ids=True)),
+                         [("a.md", n, "cloud-id") for n in range(1, 8)]
+                         + [("docs/restricted/ids.md", 1, "cloud-id"), ("main.tf", 1, "cloud-id")])
+
+    def test_never_fails_and_prints_no_value(self) -> None:
+        r = Repo()
+        r.write("a.md", "x\n")
+        base = r.commit()
+        r.write("a.md", f"x\narn:aws:iam::{ACCOUNT}:role/x\ntenant_id: {GUID}\n")
+        r.commit()
+        code, out = r.run("--base", base, "--cloud-ids")
+        self.assertEqual(code, 0, out)
+        self.assertIn("::warning file=a.md,line=2::", out)
+        self.assertIn("cloud-id 2", out)
+        for value in (ACCOUNT, GUID):
+            self.assertNotIn(value, out)
 
 
 if __name__ == "__main__":
