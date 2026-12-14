@@ -74,8 +74,8 @@ class Findings(unittest.TestCase):
         r = Repo()
         r.write("tests/ok.py", 'A = "00:00:5E:00:53:01"\nB = "00-00-5e-00-53-ff"\nC = "0000.5e00.53a0"\n'
                                'D = "01:00:5E:90:10:07"\n')
-        r.write("tests/randomized.py", 'A = "02:42:ac:11:00:02"\nB = "0a42.ac11.0002"\n')
-        r.write("tests/bad.py", f'A = "00:00:5E:00:54:01"\nB = "00:00:5E:00:53:01 {MAC}"\nC = "0000.5e00.54a0"\n'
+        r.write("tests/randomized.py", 'A = "02:00:5e:a1:b2:c3"\nB = "0a00.5ea1.b2c3"\n')
+        r.write("tests/bad.py", f'A = "02:00:5E:00:53:01"\nB = "00:00:5E:00:53:01 {MAC}"\nC = "0200.5e00.53a0"\n'
                                 f'D = "00:00:5E:00:53:01 {ADDR}"\n')
         r.commit()
         self.assertEqual(sorted(self.kinds(r)), [
