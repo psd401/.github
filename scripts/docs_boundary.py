@@ -95,7 +95,7 @@ CLOUD_ID_EXAMPLES = {"123456789012", "111122223333", "444455556666", "0000000000
 
 def git(repo: Path, *args: str) -> str:
     return subprocess.run(["git", "-C", str(repo), *args], check=True,
-                          capture_output=True, text=True).stdout
+                          capture_output=True, text=True, errors="replace").stdout
 
 
 def tracked(repo: Path) -> list[str]:
