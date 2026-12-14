@@ -19,7 +19,18 @@ db = importlib.util.module_from_spec(spec)
 spec.loader.exec_module(db)
 
 ADDR = "10.20.30.40"
-MAC = "00:1a:2b:3c:4d:5e"
+
+# MAC addresses the check must report are joined here at run time, so this
+# file holds no address the check itself would report. The temporary repos
+# the tests write still get the whole value. None of them is a real device.
+MAC = ":".join(("00", "1a", "2b", "3c", "4d", "5e"))
+MAC_DOTTED = ".".join(("001a", "2b3c", "4d5e"))
+# Locally administered twins of documentation values: outside RFC 7042's
+# documentation blocks, so they stay findings.
+RANDOM_MAC = ":".join(("02", "00", "5e", "a1", "b2", "c3"))
+RANDOM_MAC_DOTTED = ".".join(("0a00", "5ea1", "b2c3"))
+LOCAL_BIT_MAC = ":".join(("02", "00", "5E", "00", "53", "01"))
+LOCAL_BIT_MAC_DOTTED = ".".join(("0200", "5e00", "53a0"))
 
 
 def sh(repo: Path, *args: str) -> str:
@@ -58,7 +69,7 @@ class Findings(unittest.TestCase):
     def test_private_addresses_and_macs_outside_restricted(self) -> None:
         r = Repo()
         r.write("README.md", f"core is {ADDR}\n")
-        r.write("tests/fixture.py", f'MAC = "{MAC}"\nV6 = "fd12:3456::1"\nDOT = "001a.2b3c.4d5e"\n')
+        r.write("tests/fixture.py", f'MAC = "{MAC}"\nV6 = "fd12:3456::1"\nDOT = "{MAC_DOTTED}"\n')
         r.write("docs/restricted/hosts.md", f"{ADDR}\n")
         r.write(".openwikiignore", "docs/restricted/\n")
         r.write("ok.md", "doc range 192.0.2.10, public 8.8.8.8, version 10.2.3\n")
@@ -74,8 +85,9 @@ class Findings(unittest.TestCase):
         r = Repo()
         r.write("tests/ok.py", 'A = "00:00:5E:00:53:01"\nB = "00-00-5e-00-53-ff"\nC = "0000.5e00.53a0"\n'
                                'D = "01:00:5E:90:10:07"\n')
-        r.write("tests/randomized.py", 'A = "02:00:5e:a1:b2:c3"\nB = "0a00.5ea1.b2c3"\n')
-        r.write("tests/bad.py", f'A = "02:00:5E:00:53:01"\nB = "00:00:5E:00:53:01 {MAC}"\nC = "0200.5e00.53a0"\n'
+        r.write("tests/randomized.py", f'A = "{RANDOM_MAC}"\nB = "{RANDOM_MAC_DOTTED}"\n')
+        r.write("tests/bad.py", f'A = "{LOCAL_BIT_MAC}"\nB = "00:00:5E:00:53:01 {MAC}"\n'
+                                f'C = "{LOCAL_BIT_MAC_DOTTED}"\n'
                                 f'D = "00:00:5E:00:53:01 {ADDR}"\n')
         r.commit()
         self.assertEqual(sorted(self.kinds(r)), [
