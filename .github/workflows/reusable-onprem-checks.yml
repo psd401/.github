@@ -86,7 +86,7 @@ jobs:
     name: env-file-check
     # Fully qualified: a `./` path inside a reusable workflow resolves against
     # the caller's repository, where this file does not exist.
-    uses: PSD401/.github/.github/workflows/reusable-env-file-check.yml@ccb86932bfa15674e10f548cb136e0cc8554eaa6 # v1.17.0
+    uses: PSD401/.github/.github/workflows/reusable-env-file-check.yml@5039b99fade5e739d8c629e4ae571e2fba51c023 # v1.24.5
     secrets:
       PSD_ENV_FILE_CONTENTS: ${{ secrets.PSD_ENV_FILE_CONTENTS }}
 
