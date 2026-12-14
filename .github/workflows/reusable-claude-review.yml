@@ -223,11 +223,14 @@ jobs:
 
             Never repeat a restricted value in your comment, even when it is
             the subject of a finding: a private IP address, a MAC address, an
-            internal host name, a cloud account, project or tenant id, a
+            internal host name, a cloud account, project or tenant id, an
+            account, service or share name (a staff login included), a
             credential, or a student's name, username or ID number. Refer to
             it by its kind and location instead ("the private address at
             src/app.py:42"). A later commit can remove the value from the
-            code, but not from your comment.
+            code, but not from your comment. Every line of a file under
+            docs/restricted/ is restricted (standard 22 Part E): name the file
+            and line, never what it says.
 
             Use the repository's CLAUDE.md for conventions. If the diff is
             clean, say so briefly — do not invent findings.
