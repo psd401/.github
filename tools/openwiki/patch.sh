@@ -101,4 +101,36 @@ patch_once agent/repository-prompts.js \
   'Page-specific global instructions:\n${formatList(job.instructions)}' \
   'Page-specific global instructions:\n${formatList(job.instructions)}${psdInstructions()}'
 
-echo "openwiki patched: #871 ENOENT restore; #890 planner cap after an accepted plan; page-failure, rejection and progress logging; district rules in planner and page prompts"
+# 7. openwiki 0.9.0 rejects a whole submit_plan when any planned page, related
+# page or deletion has a reserved file name (index.md, log.md, instructions.md;
+# RESERVED_WIKI_FILES), although it writes directory indexes itself after the
+# run. The planner resubmits and runs into the 5-call cap: psd-dev-standards
+# run 49242572318 (2026-12-14) logged "Invalid or reserved OpenWiki page path:
+# /openwiki/testing/index.md", then "'submit_plan' tool call limit reached".
+# Drop those entries, log each one, and keep the rest of the plan. Only plans
+# upstream rejects change: any other invalid path still rejects the plan.
+# check-plan.mjs checks this against the real package (openwiki-smoke.yml).
+patch_once generation/page-jobs.js \
+  'import { RepositoryRunError } from "./errors.js";' \
+  'import { RepositoryRunError } from "./errors.js";
+import { RESERVED_WIKI_FILES } from "../claims/brains/code/paths.js";
+// PSD401 patch #7: drop plan entries with a reserved file name, logged,
+// instead of rejecting the plan; openwiki writes directory indexes itself.
+function psdReservedPlanPath(value, what) {
+    const name = path.posix.basename(String(value).trim().replace(/\\/gu, "/")).toLowerCase();
+    if (!RESERVED_WIKI_FILES.has(name))
+        return false;
+    process.stderr.write(`openwiki: dropped ${value} from the plan (${what}, reserved file name)\n`);
+    return true;
+}'
+patch_once generation/page-jobs.js \
+  '    const pages = proposed.pages.map(normalizePlanPage);' \
+  '    const pages = proposed.pages.filter((page) => !psdReservedPlanPath(page.path, "page")).map(normalizePlanPage);'
+patch_once generation/page-jobs.js \
+  '    const deletePages = uniqueSorted((proposed.deletePages ?? []).map(normalizePlanPagePath));' \
+  '    const deletePages = uniqueSorted((proposed.deletePages ?? []).filter((page) => !psdReservedPlanPath(page, "deletion")).map(normalizePlanPagePath));'
+patch_once generation/page-jobs.js \
+  '        relatedPages: uniqueSorted((page.relatedPages ?? []).map(normalizePlanPagePath)),' \
+  '        relatedPages: uniqueSorted((page.relatedPages ?? []).filter((related) => !psdReservedPlanPath(related, `related page of ${canonicalPath}`)).map(normalizePlanPagePath)),'
+
+echo "openwiki patched: #871 ENOENT restore; #890 planner cap after an accepted plan; page-failure, rejection and progress logging; district rules in planner and page prompts; reserved plan pages dropped"

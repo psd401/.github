@@ -3,7 +3,9 @@
 # twice: updating the canary's committed wiki, and building one from scratch.
 # The prompt-rules job checks, without a model call, that the staff-by-role
 # rule (PSD401/.github#149) reaches the patched prompts when on and is absent
-# when off; the canary legs check the "on" path again inside the run.
+# when off, and that a planned page with a reserved file name (index.md) is
+# dropped instead of failing the plan (patch.sh #7); the canary legs check
+# the "on" path again inside the run.
 # Every OpenWiki pin bump or model change must pass this before merge,
 # because all callers use the reusable at @main.
 name: OpenWiki smoke test
@@ -83,7 +85,7 @@ jobs:
         with:
           node-version: "22"
       # Same install as the reusable, minus better-sqlite3's native build,
-      # which the prompt module does not load.
+      # which neither checked module loads.
       - name: Install and patch the locked OpenWiki
         run: |
           tool="$RUNNER_TEMP/openwiki-tool"
@@ -96,3 +98,5 @@ jobs:
           dist="$RUNNER_TEMP/openwiki-tool/node_modules/openwiki/dist"
           OPENWIKI_PSD_INSTRUCTIONS=$(cat tools/openwiki/staff-by-role.md) node tools/openwiki/check-prompts.mjs "$dist" on
           node tools/openwiki/check-prompts.mjs "$dist" off
+      - name: Reserved plan pages are dropped, the rest of the plan kept
+        run: node tools/openwiki/check-plan.mjs "$RUNNER_TEMP/openwiki-tool/node_modules/openwiki/dist"
