@@ -10,7 +10,10 @@ Reads every file git tracks in REPO and reports:
               IPv6 address, a MAC address, or a hostname in a --domain, in any
               text file outside docs/restricted/ (standards/22 Part E: restricted
               detail lives in docs/restricted/ and nowhere else; tests and
-              fixtures use made-up values such as RFC 5737 192.0.2.0/24)
+              fixtures use made-up values such as RFC 5737 192.0.2.0/24).
+              The RFC 7042 documentation MACs (00:00:5E:00:53:xx and
+              01:00:5E:90:10:xx) are the made-up MACs to use and are not
+              findings; every other MAC is, a randomized one included
   wiki-ignore docs/restricted/ exists but .openwikiignore doesn't list it
   image       a Markdown image whose source is an outside URL (standards/22
               rule 3: an image lives with the document that uses it). Status
@@ -56,6 +59,9 @@ PRIVATE_V6 = re.compile(
     re.IGNORECASE)
 MAC_DOTTED = re.compile(r"(?<![0-9A-Fa-f.])(?:[0-9A-Fa-f]{4}\.){2}[0-9A-Fa-f]{4}(?![0-9A-Fa-f.])")
 MAC = re.compile(r"(?<![0-9A-Fa-f:-])(?:[0-9A-Fa-f]{2}[:-]){5}[0-9A-Fa-f]{2}(?![0-9A-Fa-f:-])")
+# RFC 7042 section 2.1.2: MAC addresses reserved for documentation, unicast and multicast.
+# They identify no device, so they are the made-up values a test or fixture should use.
+DOC_MAC_PREFIXES = ("00005e0053", "01005e9010")
 
 MD_IMAGE = re.compile(r"!\[[^\]]*\]\(\s*<?(https?://[^)\s>]+)")
 HTML_IMAGE = re.compile(r"<img\b[^>]*\bsrc\s*=\s*[\"']?(https?://[^\"'\s>]+)", re.IGNORECASE)
@@ -109,6 +115,16 @@ def wiki_ignores_restricted(repo: Path) -> bool:
     return False
 
 
+def has_real_mac(line: str) -> bool:
+    """True when the line holds a MAC address outside the documentation ranges."""
+    for pattern in (MAC, MAC_DOTTED):
+        for m in pattern.finditer(line):
+            digits = re.sub(r"[^0-9a-f]", "", m.group(0).lower())
+            if not digits.startswith(DOC_MAC_PREFIXES):
+                return True
+    return False
+
+
 def findings(repo: Path, domains: list[str]) -> list[tuple[str, int, str]]:
     """(file, line, kind) for every finding; line 0 for a whole-repo finding."""
     hosts = [re.compile(r"(?<![@\w.-])[\w-]+(?:\.[\w-]+)*\." + re.escape(d) + r"\b", re.IGNORECASE)
@@ -125,7 +141,7 @@ def findings(repo: Path, domains: list[str]) -> list[tuple[str, int, str]]:
         markdown = rel.lower().endswith(MARKDOWN)
         for n, line in enumerate(text.splitlines(), 1):
             if not restricted and ALLOW not in line and (PRIVATE_V4.search(line) or PRIVATE_V6.search(line)
-                                   or MAC.search(line) or MAC_DOTTED.search(line)
+                                   or has_real_mac(line)
                                    or any(h.search(line) for h in hosts)):
                 out.append((rel, n, "restricted"))
             if markdown:
@@ -138,7 +154,8 @@ def findings(repo: Path, domains: list[str]) -> list[tuple[str, int, str]]:
 
 MESSAGE = {
     "restricted": "restricted network detail (private address, MAC or internal hostname) outside docs/restricted/; "
-                  "move it there or use a made-up value such as 192.0.2.10 (standards/22 Part E)",
+                  "move it there or use a made-up value such as 192.0.2.10 or the documentation MAC "
+                  "00:00:5E:00:53:01 (standards/22 Part E)",
     "wiki-ignore": "docs/restricted/ exists but .openwikiignore doesn't list it (standards/22 Part E)",
     "image": "Markdown image from an outside URL; commit the image next to the document "
              "and use a relative path (standards/22 rule 3)",
