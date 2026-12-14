@@ -82,6 +82,16 @@ on:
         description: "Delete openwiki/ before the run to test a first build (smoke test only; needs dry_run)"
         type: boolean
         default: false
+      # Standard 04 rule 19 for generated pages, approved by the CIO on
+      # 2026-12-02 (PSD401/.github#149). The rule text is
+      # tools/openwiki/staff-by-role.md; patch.sh #6 puts it in the planner's
+      # and every page worker's prompt. The one public website repo,
+      # psd401/psd401.ai, may name people and passes false
+      # (psd-dev-standards#379).
+      staff_by_role:
+        description: "Tell the generator to write staff by role, never by name, including names from commit messages and author fields (standard 04 rule 19). Turn off only for a public website repo that may name people"
+        type: boolean
+        default: true
     secrets:
       # The only two secrets this workflow reads. Optional so a repo without
       # them skips cleanly (the gate step checks); callers still on
@@ -212,7 +222,8 @@ jobs:
         run: |
           tool="$RUNNER_TEMP/openwiki-tool"
           mkdir -p "$tool"
-          cp .psd-tools/tools/openwiki/package.json .psd-tools/tools/openwiki/package-lock.json .psd-tools/tools/openwiki/patch.sh "$tool/"
+          cp .psd-tools/tools/openwiki/package.json .psd-tools/tools/openwiki/package-lock.json .psd-tools/tools/openwiki/patch.sh \
+             .psd-tools/tools/openwiki/staff-by-role.md .psd-tools/tools/openwiki/check-prompts.mjs "$tool/"
           rm -rf .psd-tools
           locked=$(jq -r '.packages["node_modules/openwiki"].version' "$tool/package-lock.json")
           if [ -n "$OW_VERSION" ] && [ "$OW_VERSION" != "$locked" ]; then
@@ -267,6 +278,7 @@ jobs:
           # one and its page is retried on the next update. The planner has
           # no such handling: see run_openwiki below.
           OPENWIKI_PAGE_CONCURRENCY: "4"
+          STAFF_BY_ROLE: ${{ inputs.staff_by_role }}
         run: |
           # A Bedrock throttle ("429 rate_limit_error: Too many tokens") during
           # planning ends the run with exit 1: Bedrock sends no Retry-After,
@@ -294,6 +306,20 @@ jobs:
               attempt=$((attempt + 1))
             done
           }
+          # District rules (patch.sh #6): staff by role unless the caller
+          # turned it off. check-prompts.mjs renders the prompts and fails the
+          # run if the rules are not where staff_by_role says they should be.
+          tool="$RUNNER_TEMP/openwiki-tool"
+          if [ "$STAFF_BY_ROLE" = true ]; then
+            OPENWIKI_PSD_INSTRUCTIONS=$(cat "$tool/staff-by-role.md")
+            export OPENWIKI_PSD_INSTRUCTIONS
+            rules=on
+          else
+            unset OPENWIKI_PSD_INSTRUCTIONS
+            rules=off
+            echo "::notice::staff_by_role is off: generated pages may name staff (public website repos only, standard 04 rule 19)."
+          fi
+          node "$tool/check-prompts.mjs" "$tool/node_modules/openwiki/dist" "$rules"
           first_build=false
           [ -f openwiki/.last-update.json ] || first_build=true
           model="$MODEL_ID"
