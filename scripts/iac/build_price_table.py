@@ -121,7 +121,10 @@ def build_region(region: str, csv_dir: Path | None) -> dict:
                 and row.get("CapacityStatus") == "Used" and row.get("Pre Installed S/W") == "NA"
                 and row.get("operation") in EC2_OS):
             put(t, ["ec2_instance_hourly", EC2_OS[row["operation"]], row["Instance Type"]], price(row), conflicts)
-        elif family == "Storage" and usage.startswith("EBS:VolumeUsage") and row.get("Volume API Name"):
+        elif (family == "Storage" and usage.startswith("EBS:VolumeUsage") and row.get("Volume API Name")
+              # Multi-AZ volumes (usageType EBS:VolumeUsage.MULTI_AZ_1.<type>, about twice the price)
+              # share the Volume API Name; the table prices single-AZ volumes.
+              and row.get("EBS AZ Configuration", "") in ("", "single-az")):
             put(t, ["ebs_gb_month", row["Volume API Name"]], price(row), conflicts)
         elif family == "System Operation" and re.fullmatch(r"EBS:VolumeP-IOPS\.(gp3|piops|io2)", usage):
             put(t, ["ebs_iops_month", row["Volume API Name"]], price(row), conflicts)
