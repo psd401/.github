@@ -14,7 +14,7 @@ jobs:
   publish:
     permissions:
       contents: read # the reusable only reads with GITHUB_TOKEN; writes use the psd-automation App
-    uses: PSD401/.github/.github/workflows/reusable-publish-plugin.yml@ab46d0420ea5ad7d6da67275a0d7f5f272f55c0e # v1.24.6
+    uses: PSD401/.github/.github/workflows/reusable-publish-plugin.yml@fdebbb7a89dfd49321c6d25957dbc53b1d34382e # v1.24.7
     with:
       plugin_path: plugin
       category: productivity
