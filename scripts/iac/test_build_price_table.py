@@ -16,7 +16,8 @@ import build_price_table as b  # noqa: E402
 
 COLS = ["TermType", "Currency", "Region Code", "usageType", "operation", "Unit", "PricePerUnit",
         "StartingRange", "Product Family", "Instance Type", "Tenancy", "CapacityStatus", "Pre Installed S/W",
-        "Volume API Name", "Database Engine", "Deployment Option", "License Model", "Volume Type"]
+        "Volume API Name", "Database Engine", "Deployment Option", "License Model", "Volume Type",
+        "EBS AZ Configuration"]
 
 
 def od(region, usage, price, **kw):
@@ -50,7 +51,10 @@ def fixture_dir(tmp_path, region="us-west-2", pfx="USW2-"):
            Tenancy="Shared", CapacityStatus="UnusedCapacityReservation", Pre_Installed_S_W="NA"),
         od(region, f"{pfx}BoxUsage:t3.medium", 0.06, operation="RunInstances:0002", Instance_Type="t3.medium",
            Tenancy="Shared", CapacityStatus="Used", Pre_Installed_S_W="NA"),
-        od(region, f"{pfx}EBS:VolumeUsage.gp3", 0.08, Product_Family="Storage", Volume_API_Name="gp3"),
+        od(region, f"{pfx}EBS:VolumeUsage.gp3", 0.08, Product_Family="Storage", Volume_API_Name="gp3",
+           EBS_AZ_Configuration="single-az"),
+        od(region, f"{pfx}EBS:VolumeUsage.MULTI_AZ_1.gp3", 0.16, Product_Family="Storage", Volume_API_Name="gp3",
+           EBS_AZ_Configuration="multi-az-1"),  # multi-AZ volume: dropped (AmazonEC2 us-west-2, read 2026-12-14)
         od(region, f"{pfx}EBS:VolumeP-IOPS.gp3", 0.005, Product_Family="System Operation", Volume_API_Name="gp3"),
         od(region, f"{pfx}EBS:VolumeP-Throughput.gp3", 40.96, Product_Family="Provisioned Throughput"),
         od(region, f"{pfx}NatGateway-Hours", 0.045, Product_Family="NAT Gateway"),
