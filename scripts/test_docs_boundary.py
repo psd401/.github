@@ -187,5 +187,53 @@ class PullRequestMode(unittest.TestCase):
                 self.assertNotIn(value, out, (args, value))
 
 
+ACCOUNT = "210987654321"
+GUID = "1b2c3d4e-5f60-4718-892a-0b1c2d3e4f50"
+
+
+class CloudIds(unittest.TestCase):
+    """--cloud-ids: reported, never failing, no path exempt (not enforced yet)."""
+
+    def test_off_by_default(self) -> None:
+        r = Repo()
+        r.write("a.md", f"arn:aws:iam::{ACCOUNT}:role/x\n")
+        r.commit()
+        self.assertEqual(db.findings(r.path, []), [])
+
+    def test_shapes_found_everywhere_and_examples_skipped(self) -> None:
+        r = Repo()
+        r.write("a.md", f"arn:aws:iam::{ACCOUNT}:role/x\n"
+                        f"{ACCOUNT}.dkr.ecr.us-west-2.amazonaws.com/app\n"
+                        f"aws_account_id = \"{ACCOUNT}\"\n"
+                        "projects/482910573920/locations/us\n"
+                        f"tenant_id: {GUID}\n"
+                        f"/subscriptions/{GUID}/resourceGroups/rg\n"
+                        f"https://login.microsoftonline.com/{GUID}/v2.0\n")
+        r.write("main.tf", f'role = "arn:aws:iam::{ACCOUNT}:role/x"  # docs-boundary: allow\n')
+        r.write("docs/restricted/ids.md", f"arn:aws:s3::{ACCOUNT}:x\n")
+        r.write(".openwikiignore", "docs/restricted/\n")
+        r.write("ok.md", "arn:aws:iam::123456789012:role/x\narn:aws:s3:::bucket/key\n"
+                         "tenant_id: 00000000-0000-0000-0000-000000000000\n"
+                         f"a request id {GUID} and a count of 210987654321 rows\n"
+                         "projects/my-project/locations/us\n")
+        r.commit()
+        self.assertEqual(sorted(db.findings(r.path, [], cloud_ids=True)),
+                         [("a.md", n, "cloud-id") for n in range(1, 8)]
+                         + [("docs/restricted/ids.md", 1, "cloud-id"), ("main.tf", 1, "cloud-id")])
+
+    def test_never_fails_and_prints_no_value(self) -> None:
+        r = Repo()
+        r.write("a.md", "x\n")
+        base = r.commit()
+        r.write("a.md", f"x\narn:aws:iam::{ACCOUNT}:role/x\ntenant_id: {GUID}\n")
+        r.commit()
+        code, out = r.run("--base", base, "--cloud-ids")
+        self.assertEqual(code, 0, out)
+        self.assertIn("::warning file=a.md,line=2::", out)
+        self.assertIn("cloud-id 2", out)
+        for value in (ACCOUNT, GUID):
+            self.assertNotIn(value, out)
+
+
 if __name__ == "__main__":
     unittest.main(verbosity=2)
