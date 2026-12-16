@@ -14,6 +14,8 @@ Reads every file git tracks in REPO and reports:
               Each finding says which of these it found and names the entry
               of Part E's restricted list it falls under (ENTRIES below); a
               kind of value the list does not name is not a finding.
+              A dotted number followed by an underscore and a build number
+              (a firmware version such as 10.9.8.7_65432) is not an address.
               The RFC 7042 documentation MACs (00:00:5E:00:53:xx and
               01:00:5E:90:10:xx) are the made-up MACs to use and are not
               findings; every other MAC is, a randomized one included
@@ -64,8 +66,11 @@ ALLOW = "docs-boundary: allow"
 IGNORE_ENTRIES = {f"{d}{s}" for d in ("docs/restricted", "docs") for s in ("", "/", "/*", "/**")}
 
 # The same patterns as psd401/netchange's boundary check (netchange_profile.py).
+# The last lookahead leaves out a firmware version with a build suffix (10.9.8.7_65432): the build number
+# ends the token. An address glued to anything else (10.9.8.7_backup, 10.9.8.7_20260101.cfg) is still matched.
 PRIVATE_V4 = re.compile(
-    r"(?<![\d.])(?:10\.\d{1,3}|172\.(?:1[6-9]|2\d|3[01])|192\.168)\.\d{1,3}\.\d{1,3}(?![\d.]*\d)")
+    r"(?<![\d.])(?:10\.\d{1,3}|172\.(?:1[6-9]|2\d|3[01])|192\.168)\.\d{1,3}\.\d{1,3}(?![\d.]*\d)"
+    r"(?!_\d+(?![\w-]|\.\w))")
 PRIVATE_V6 = re.compile(
     r"(?<![0-9A-Fa-f:])(?:f[cd][0-9a-f]{2}|fe[89ab][0-9a-f]):(?:[0-9a-f]*:)+[0-9a-f]*(?![0-9A-Fa-f:])",
     re.IGNORECASE)

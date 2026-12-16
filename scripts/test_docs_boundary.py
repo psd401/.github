@@ -125,6 +125,14 @@ class Findings(unittest.TestCase):
         r.commit()
         self.assertEqual(self.kinds(r), [("README.md", 4, "image"), ("README.md", 5, "image")])
 
+    def test_a_version_with_a_build_suffix_is_not_an_address(self) -> None:
+        r = Repo()
+        r.write("ok.md", "runs 10.9.8.7_65432 today\nimage 10.9.8.7_65432.\n'172.16.5.4_1001', (192.168.3.2_77)\n")
+        r.write("bad.md", "10.9.8.7_backup\n10.9.8.7_2026-01-01\n10.9.8.7_20260101.cfg\n10.9.8.7_65432 and 10.9.8.7\n"
+                          "10.9.8.7_\n10.9.8.7_65432x\n")
+        r.commit()
+        self.assertEqual(sorted(self.kinds(r)), [("bad.md", n, "restricted") for n in range(1, 7)])
+
     def test_parts_name_what_each_line_holds(self) -> None:
         r = Repo()
         r.write("a.md", f"{ADDR}\n{MAC}\nssh core1.net.example.org\n{ADDR} {MAC} core1.net.example.org\nfd12:3456::1\n")
