@@ -125,6 +125,16 @@ class Findings(unittest.TestCase):
         r.commit()
         self.assertEqual(self.kinds(r), [("README.md", 4, "image"), ("README.md", 5, "image")])
 
+    def test_parts_name_what_each_line_holds(self) -> None:
+        r = Repo()
+        r.write("a.md", f"{ADDR}\n{MAC}\nssh core1.net.example.org\n{ADDR} {MAC} core1.net.example.org\nfd12:3456::1\n")
+        r.commit()
+        parts: dict[tuple[str, int], list[str]] = {}
+        found = db.findings(r.path, ["example.org"], parts=parts)
+        self.assertEqual(parts, {("a.md", 1): ["address"], ("a.md", 2): ["mac"], ("a.md", 3): ["hostname"],
+                                 ("a.md", 4): ["address", "mac", "hostname"], ("a.md", 5): ["address"]})
+        self.assertEqual(sorted(parts), sorted((f, n) for f, n, kind in found if kind == "restricted"))
+
     def test_binary_and_untracked_files_skipped(self) -> None:
         r = Repo()
         r.write("blob.bin", "x\0" + ADDR)
@@ -185,6 +195,42 @@ class PullRequestMode(unittest.TestCase):
             _, out = r.run(*args)
             for value in (ADDR, MAC, "secret.example.com", "10.20"):
                 self.assertNotIn(value, out, (args, value))
+
+
+class ListEntries(unittest.TestCase):
+    """Every restricted finding names what it found and the restricted list entry that names its kind."""
+
+    def test_every_part_has_an_entry_and_a_pattern(self) -> None:
+        self.assertEqual(sorted(db.ENTRIES), ["address", "hostname", "mac"])
+        hosts = [db.re.compile(r"[\w-]+\.example\.org")]
+        line = f"{ADDR} {MAC} core1.example.org"
+        self.assertEqual(sorted(db.restricted_parts(line, hosts)), sorted(db.ENTRIES))
+        for what, entry in db.ENTRIES.values():
+            self.assertTrue(what and entry)
+
+    def test_a_finding_cites_its_entry_and_prints_no_value(self) -> None:
+        r = Repo()
+        r.write("old.md", f"{MAC}\n")
+        base = r.commit()
+        r.write("new.md", f"{ADDR}\nssh core1.net.example.org\n")
+        r.commit()
+        code, out = r.run("--base", base, "--domain", "example.org")
+        self.assertEqual(code, 1, out)
+        self.assertIn('::error file=new.md,line=1::restricted network detail outside docs/restricted/: '
+                      'a private IP address (restricted list entry "IP addresses");', out)
+        self.assertIn('::error file=new.md,line=2::restricted network detail outside docs/restricted/: '
+                      'a hostname in an internal domain (restricted list entry "hostnames");', out)
+        self.assertIn('::warning file=old.md,line=1::restricted network detail outside docs/restricted/: '
+                      'a MAC address (restricted list entry "device inventories with MAC addresses");', out)
+        for value in (ADDR, MAC, "core1", "example.org"):
+            self.assertNotIn(value, out, value)
+
+    def test_a_kind_the_list_does_not_name_is_not_a_finding(self) -> None:
+        r = Repo()
+        r.write("a.md", "serial CN12AB34CD, VLAN 120, access-list GUEST-IN, object HQ-printers, site HQ,\n"
+                        "model 6300M, firmware 10.13.1010\n")
+        r.commit()
+        self.assertEqual(db.findings(r.path, ["example.org"]), [])
 
 
 ACCOUNT = "210987654321"
