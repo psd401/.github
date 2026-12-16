@@ -10,7 +10,7 @@ jobs:
     permissions:
       contents: read # the reusable only reads with GITHUB_TOKEN; writes use the psd-automation App
       pull-requests: read
-    uses: PSD401/.github/.github/workflows/reusable-openwiki.yml@b4d1e73d533e44d2835704f9f46099095fe93725 # v1.24.8
+    uses: PSD401/.github/.github/workflows/reusable-openwiki.yml@7ea88aa7719af6b808cd88eb1d8d3ed490b3ff0c # v1.24.9
     with:
       base_branch: $default-branch
     secrets:
