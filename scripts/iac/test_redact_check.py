@@ -1,5 +1,5 @@
-# ABOUTME: Tests for policy/redaction/redact-check.sh's aws-account-id pattern: a 12-digit run
-# ABOUTME: inside a hex hash is clean, a bare or quoted 12-digit account ID is flagged.
+# ABOUTME: Tests for policy/redaction/redact-check.sh: account IDs inside a hex hash are clean,
+# ABOUTME: bare account IDs and non-reserved email addresses are flagged, RFC 2606 ones are not.
 """Fixture values are built at run time so this file holds no 12-digit run
 for the redaction check to find in it."""
 import pathlib
@@ -86,6 +86,7 @@ def scan_with_repo_allowlist(tmp_path, text):
 SYSUPTIME_OID = ".".join(["1", "3", "6", "1", "2", "1", "1", "3", "0"])
 LOOPBACK_NET = ".".join(["127", "0", "0", "0"]) + "/8"
 DUMP_CHUNK = "zabbix" + "@" + "history.tsv.zst"
+DISTRICT = "district." + "k12.wa.us"  # a district-shaped domain, not an RFC 2606 reserved one
 
 
 @pytest.mark.parametrize("line", [
@@ -104,9 +105,51 @@ def test_repo_allowlist_clears_known_false_positives(tmp_path, line):
     ".".join(["2", "1", "1", "30"]),             # a near neighbour of the allowed fragment
     ".".join(["1", "3", "6", "10"]),
     ".".join(["127", "0", "0", "0"]) + "/16",    # only the /8 loopback block is allowed
-    "zabbix" + "@" + "history.example.org",      # a real-shaped address with a chunk-like local part
-    "ops" + "@" + "history.tsv.zst.example.org",
+    "zabbix" + "@" + "history." + DISTRICT,      # a real-shaped address with a chunk-like local part
+    "ops" + "@" + "history.tsv.zst." + DISTRICT,
 ])
 def test_repo_allowlist_entries_stay_narrow(tmp_path, line):
     r = scan_with_repo_allowlist(tmp_path, line)
     assert r.returncode == 1, r.stdout
+
+
+# RFC 2606 reserved names can never be a real mailbox (a schedule-builder test
+# suite carried 52 example.com addresses that failed the scan).
+@pytest.mark.parametrize("address", [
+    "teacher" + "@" + "example.com",
+    "Teacher.Name+tag" + "@" + "example.org",
+    "a" + "@" + "mail.example.net",
+    "user" + "@" + "school.example",
+    "user" + "@" + "app.test",
+    "user" + "@" + "nowhere.invalid",
+])
+def test_reserved_example_addresses_are_not_flagged(tmp_path, address):
+    r = scan_with_repo_allowlist(tmp_path, f'expect(user.email).toBe("{address}")')
+    assert r.returncode == 0, r.stdout
+
+
+@pytest.mark.parametrize("address", [
+    "teacher" + "@" + DISTRICT,                  # a district domain is still flagged
+    "teacher" + "@" + "notexample.com",          # only the reserved name itself, not a suffix of it
+    "teacher" + "@" + "example.com." + DISTRICT, # a reserved name in front of a real domain
+    "teacher" + "@" + "example.co",
+    "teacher" + "@" + "testing.com",
+])
+def test_non_reserved_addresses_are_still_flagged(tmp_path, address):
+    r = scan_with_repo_allowlist(tmp_path, f'expect(user.email).toBe("{address}")')
+    assert r.returncode == 1, r.stdout
+    assert f": email: {address}" in r.stdout, r.stdout
+
+
+@pytest.mark.parametrize("name", ["reusable-iac-checks.yml", "reusable-onprem-checks.yml"])
+def test_redaction_check_job_skips_schedule_runs(name):
+    """A schedule run has no PR or push range, so the diff base falls back to
+    HEAD~1 and re-scans a merge its PR already checked."""
+    import yaml
+    wf = yaml.safe_load((ROOT / ".github/workflows" / name).read_text())
+    job = wf["jobs"]["redaction-check"]
+    assert job.get("if") == "github.event_name != 'schedule'"
+    # a job needing this one would be skipped with it on schedule runs
+    for other in wf["jobs"].values():
+        needs = other.get("needs") or []
+        assert "redaction-check" not in ([needs] if isinstance(needs, str) else needs)
