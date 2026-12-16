@@ -92,6 +92,11 @@ jobs:
 
   redaction-check:
     name: redaction-check
+    # The check scans the lines a change adds. A schedule run has no PR and
+    # no push range, so it could only re-scan HEAD~1, the last merge, which
+    # its PR already checked. Skip it there (standards/08-iac.md
+    # 'Redaction check' gates PRs).
+    if: github.event_name != 'schedule'
     runs-on: ubuntu-latest
     timeout-minutes: 10
     permissions:
