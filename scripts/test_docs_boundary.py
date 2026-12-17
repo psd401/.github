@@ -428,7 +428,10 @@ class Parts(unittest.TestCase):
                 "secret://bitwarden/Vendor%20Accounts/example-vendor-console#password",
                 "the form is `secret://<store>/<item>`, and a tool refuses input with secret:// in it",
                 "(see secret://keychain/BOOKSTACK_TOKEN).", "write secret://... where the value would go",
-                'assert refuses("secret://bitwarden/example")']
+                'assert refuses("secret://bitwarden/example")',
+                # A regular expression for the form is prose about the form, not a locator.
+                "the forms: `^secret://(keychain|actions)/[A-Z][A-Z0-9_]*$`",
+                "and `^secret://aws-sm/[A-Za-z0-9/_+=.@-]+(#[A-Za-z0-9_.-]+)?$`"]
         bad = ["password: secret://bitwarden/switch-admin", "secret://keychain/bookstack_token",
                "secret://vault/network/core"]
         r.write("docs/runbook.md", "\n".join(good + bad) + "\n")
@@ -436,7 +439,7 @@ class Parts(unittest.TestCase):
         r.write(".openwikiignore", "docs/restricted/\n")
         r.commit()
         self.assertEqual(self.kinds(r), [("docs/restricted/plan.md", 1, "locator")]
-                         + [("docs/runbook.md", n, "locator") for n in (9, 10, 11)])
+                         + [("docs/runbook.md", n, "locator") for n in (11, 12, 13)])
         self.assertEqual(self.kinds(r, parts=["-locator"]), [])
 
     def test_person_is_a_commit_author_outside_a_dated_attribution(self) -> None:

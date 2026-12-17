@@ -223,6 +223,7 @@ LOCATOR_FORMS = [re.compile(p) for p in (
     r"secret://aws-sm/[A-Za-z0-9/_+=.@-]+(?:#[A-Za-z0-9_.-]+)?",
     r"secret://bitwarden/[A-Za-z0-9._%-]+/[A-Za-z0-9._%-]+(?:#[A-Za-z0-9._%-]+)?",
 )]
+LOCATOR_PATTERN = re.compile(r"[(\[{*$]")
 LOCATOR_PROSE = re.compile(r"(?i)secret://(?:$|\.\.\.|store/item)|<|example")
 PERSON_NAME = re.compile(r"[A-Z][a-z]+(?: [A-Z]\.?)? [A-Z][A-Za-z'-]+")
 NOT_A_PERSON = re.compile(r"(?i)bot\b|\bactions?\b|github|claude|dependabot|copilot")
@@ -644,6 +645,8 @@ class Scanner:
         """True when the line holds a secret:// locator that names an item and matches none of rule 26's forms."""
         for m in LOCATOR.finditer(line):
             token = m.group(0).rstrip(".:")
+            if line[:m.start()].endswith("^") or LOCATOR_PATTERN.search(token):
+                continue                            # a regular expression for the form, not a locator
             if not LOCATOR_PROSE.search(token) and not any(f.fullmatch(token) for f in LOCATOR_FORMS):
                 return True
         return False
