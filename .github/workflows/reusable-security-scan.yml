@@ -50,7 +50,7 @@ on:
         type: string
         default: ""
       network_facts_dir:
-        description: "Path in the calling repo's workspace to a folder in the network facts store's layout (sites.json, vlans.json, subnets.json, devices.json, acl_rules.json) for the parts that need district facts. Empty: those parts report themselves as not run"
+        description: "Path in the calling repo's workspace to a folder of JSON files in the check's --facts input format (see the usage text of scripts/docs_boundary.py) for the parts that need district facts. Where the facts are kept is not decided here. Empty: those parts report themselves as not run"
         type: string
         default: ""
 jobs:

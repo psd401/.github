@@ -94,8 +94,15 @@ never holds a district value itself:
   --public-hosts  the district's public host names, one per line or a public_hosts.json:
                   a listed name has a public DNS record and is not a finding
   --people        full names, one per line
-  --facts         a folder in the network facts store's layout, one JSON file per key:
-                  sites.json, vlans.json, subnets.json, devices.json, acl_rules.json
+  --facts         a folder of JSON files in this check's own input format. A file that is
+                  absent leaves the parts that need it not run:
+                    sites.json      site codes, as a list or as the keys of an object
+                    vlans.json      {"<vlan id>": {"name": "<network name>"}}
+                    subnets.json    [{"cidr": "<prefix>"}], the address plan
+                    devices.json    {"<device name>": {"class": "backbone" or "endpoint"}}
+                    acl_rules.json  ["<rule line>"]
+                  This is how a caller hands facts to the check. It says nothing about
+                  where the district keeps them: that is not decided here.
 
 A part that is on but has no input is listed on the last line as not run; it never counts
 as passed.
@@ -388,7 +395,7 @@ def rule_tail(line: str) -> tuple[str, str]:
 
 
 class Facts:
-    """What a facts folder holds, in the network facts store's layout. A file that is absent leaves its fact None."""
+    """What a facts folder holds, in the check's input format (--facts). A file that is absent leaves its fact None."""
 
     def __init__(self, folder: Path | None) -> None:
         def load(name: str):
