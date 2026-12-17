@@ -66,7 +66,7 @@ never failing).
                   "10.4.1.9 build 91234"); a build suffix ("10.4.1.9_91234") is never
                   read as an address, whatever this part is set to
     textbook      clears, in a test file, a private address that is the same in every
-                  network or made up on sight (10.0.0.1, 192.168.1.1, 10.1.2.3, fd00::1),
+                  network or made up on sight (192.168.0.1, 10.2.3.4, 10.77.77.77, fd00::1),
                   and in any file the private ranges written as ranges (10.0.0.0/8)
     test-ipv6     clears any private IPv6 address in a test file, unless subnets.json holds
                   an IPv6 prefix that contains it

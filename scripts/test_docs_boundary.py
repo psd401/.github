@@ -475,10 +475,10 @@ class Parts(unittest.TestCase):
 
     def test_textbook_address_in_a_test_of_address_handling(self) -> None:
         r = Repo()
-        lines = ('assert is_private("10.0.0.1")\n'          # the same in every network
-                 'GATEWAY = "192.168.1.1"\n'
+        lines = ('assert is_private("192.168.2.1")\n'          # the same in every network
+                 'GATEWAY = "192.168.0.1"\n'
                  'NET = "172.16.0.0/12"\n'
-                 'a, b = "10.1.2.3", "10.10.10.10"\n'       # counting or repeated octets: made up on sight
+                 'a, b = "10.2.3.4", "10.77.77.77"\n'       # counting or repeated octets: made up on sight
                  'ULA = "fd00::1"\n'
                  f'HOST = "{ADDR}"\n'                        # a specific address: still a finding
                  'PEER = "10.61.7.212"\n'
@@ -489,10 +489,10 @@ class Parts(unittest.TestCase):
         r.write("tests/test_net.py", lines)
         r.write("src/net.py", lines)
         # A test file is one in a test folder or named as a test, not any path that holds the letters.
-        r.write("src/latest_config.py", 'GATEWAY = "192.168.1.1"\n')
-        r.write("contest/protest_notes.md", "gateway 192.168.1.1\n")
-        r.write("pkg/net_test.go", 'const gw = "192.168.1.1"\n')
-        r.write("web/net.spec.ts", 'const gw = "192.168.1.1";\n')
+        r.write("src/latest_config.py", 'GATEWAY = "192.168.0.1"\n')
+        r.write("contest/protest_notes.md", "gateway 192.168.0.1\n")
+        r.write("pkg/net_test.go", 'const gw = "192.168.0.1"\n')
+        r.write("web/net.spec.ts", 'const gw = "192.168.0.1";\n')
         r.commit()
         self.assertEqual(self.kinds(r), [("contest/protest_notes.md", 1, "restricted"),
                                          ("src/latest_config.py", 1, "restricted")]
