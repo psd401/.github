@@ -15,7 +15,8 @@ def fake_release(tmp_path):
     src.mkdir()
     for name in ("age", "age-keygen"):
         (src / name).write_text("#!/bin/sh\necho tampered\n")
-    for asset in ("age-v1.3.2-linux-amd64.tar.gz", "age-v1.3.2-darwin-arm64.tar.gz"):
+    for asset in ("age-v1.3.2-linux-amd64.tar.gz", "age-v1.3.2-linux-arm64.tar.gz",
+                  "age-v1.3.2-darwin-arm64.tar.gz"):
         with tarfile.open(rel / asset, "w:gz") as t:
             t.add(src, arcname="age")
     return rel
@@ -32,3 +33,12 @@ def test_tarball_with_the_wrong_hash_is_refused_and_nothing_is_installed(tmp_pat
     assert "SHA-256" in r.stderr
     assert not (dest / "age").exists()
     assert not gh_path.exists() or gh_path.read_text() == ""
+
+
+def test_every_runner_platform_has_a_pinned_build():
+    """GitHub's x64 and arm64 Linux runners and an Apple silicon Mac each get a pinned, hash-checked build."""
+    text = SCRIPT.read_text()
+    for platform, asset in (("Linux-x86_64)", "linux-amd64"), ("Linux-aarch64)", "linux-arm64"),
+                            ("Darwin-arm64)", "darwin-arm64")):
+        assert platform in text
+        assert f"age-${{version}}-{asset}.tar.gz" in text
