@@ -66,8 +66,10 @@ never failing).
                   "10.4.1.9 build 91234"); a build suffix ("10.4.1.9_91234") is never
                   read as an address, whatever this part is set to
     textbook      clears, in a test file, a private address that is the same in every
-                  network or made up on sight (10.0.0.1, 192.168.1.1, 10.1.2.3, any private
-                  IPv6), and in any file the private ranges written as ranges (10.0.0.0/8)
+                  network or made up on sight (10.0.0.1, 192.168.1.1, 10.1.2.3, fd00::1),
+                  and in any file the private ranges written as ranges (10.0.0.0/8)
+    test-ipv6     clears any private IPv6 address in a test file, unless subnets.json holds
+                  an IPv6 prefix that contains it
     pattern-mac   clears a MAC whose bytes repeat or count (aa:bb:cc:dd:ee:ff)
     certificate   a certificate that names a private address or a --domain host
     account       a domain account, Kerberos principal or directory name (--domain, --netbios)
@@ -177,13 +179,14 @@ PARTS = {
     "pattern-mac": ("clears", "a MAC address with an obvious made-up pattern is not a finding", ""),
     "address-plan": ("clears", "a private address outside the district's address plan is not a finding", ""),
     "textbook": ("clears", "a textbook or patterned private address in a test file is not a finding", ""),
+    "test-ipv6": ("clears", "a private IPv6 address in a test file is not a finding, unless the plan holds it", ""),
     # Other rules.
     "locator": ("locator", "", ""),
     "person": ("person", "", ""),
 }
 # On unless switched off. The rest wait for a ruling or an input (see --parts and the PR that added them).
 DEFAULT_PARTS = ("address", "mac", "hostname", "certificate", "account", "port-path", "live-state", "version",
-                 "textbook", "pattern-mac", "locator")
+                 "textbook", "test-ipv6", "pattern-mac", "locator")
 RIDERS = ("port-path", "live-state")
 # Which fact each part needs; a part that is on without it is reported as not run.
 NEEDS_FACT = {"address-plan": "subnets", "address-prefix": "subnets", "device-name": "devices",
@@ -195,8 +198,12 @@ VERSION_BEFORE = re.compile(r"(?i)(?:\baos(?:-?cx)?|arubaos|fortios|\bversion|fi
 VERSION_AFTER = re.compile(r"(?i)\W{0,2}(?:build\b|-?beta|-rc)")
 # Where a test lives. standards/22 Part E: a generic private range or textbook address used in a test of address
 # handling is not restricted, because it is the same in every network and says nothing about this one.
-TEST_PATH = re.compile(r"(?i)(?:^|/)(?:tests?|testing|fixtures?|spec|__tests__|testdata)(?:/|$)"
-                       r"|_test|\.test|\.spec|test_")
+# A test file sits in a test folder or is named as one (test_x.py, x_test.go, x.test.ts, x.spec.ts); a path that
+# merely holds the letters (latest_config.py) is not one.
+TEST_PATH = re.compile(r"(?i)(?:^|/)(?:tests?|testing|fixtures?|spec|__tests__|testdata)/"
+                       r"|(?:^|/)test_[^/]*$|(?:^|/)[^/]*_test\.[^/]+$|(?:^|/)[^/]*\.(?:test|spec)\.[^/]+$")
+# The first addresses of the private IPv6 ranges ("fd00::1", "fe80::"): the same in every network.
+TEXTBOOK_V6 = re.compile(r"(?i)(?:fc00|fd00|fe80)::[0-9a-f]{0,2}")
 # RFC 1918, RFC 4193 and the link-local range, as their first address and prefix length.
 PRIVATE_RANGES = {"10.0.0.0": "/8", "172.16.0.0": "/12", "192.168.0.0": "/16", "fc00::": "/7", "fd00::": "/8",
                   "fe80::": "/10"}
@@ -447,6 +454,7 @@ class Scanner:
         self.hosts = [re.compile(r"(?<![@\w.-])[\w-]+(?:\.[\w-]+)*\." + re.escape(d) + r"\b", re.IGNORECASE)
                       for d in domains]
         self.plan = facts.subnets if "address-plan" in self.on else None
+        self.v6_plan = [n for n in facts.subnets or [] if n.version == 6]
         self.prefix_plan = facts.subnets if "address-prefix" in self.on else None
         self.principals = [re.compile(r"(?<![\w.@-])([A-Za-z0-9._$/-]{2,})@(?:[A-Z0-9-]+\.)*" + re.escape(d.upper())
                                       + r"(?![\w.])") for d in domains]
@@ -491,7 +499,9 @@ class Scanner:
             if self.plan is None or self._in_plan(m.group(0), self.plan):
                 return True
         for m in PRIVATE_V6.finditer(line):
-            if clear and (test or is_private_range(line, m)):
+            if clear and (is_private_range(line, m) or (test and TEXTBOOK_V6.fullmatch(m.group(0)))):
+                continue
+            if test and "test-ipv6" in self.on and not self._in_plan(m.group(0), self.v6_plan):
                 continue
             if self.plan is None or self._in_plan(m.group(0), self.plan):
                 return True

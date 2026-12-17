@@ -484,13 +484,36 @@ class Parts(unittest.TestCase):
                  'PEER = "10.61.7.212"\n'
                  # the private ranges themselves, written as ranges: the same in every network, in any file
                  'RANGES = "10.0.0.0/8 172.16.0.0/12 192.168.0.0/16 fc00::/7 fd00::/8 fe80::/10"\n'
-                 'NOT_AN_ADDRESS = "10.300.1.1"\n')
+                 'NOT_AN_ADDRESS = "10.300.1.1"\n'
+                 'HOST6 = "fd12:3456:789a::17"\n')          # a specific IPv6 address: still a finding
         r.write("tests/test_net.py", lines)
         r.write("src/net.py", lines)
+        # A test file is one in a test folder or named as a test, not any path that holds the letters.
+        r.write("src/latest_config.py", 'GATEWAY = "192.168.1.1"\n')
+        r.write("contest/protest_notes.md", "gateway 192.168.1.1\n")
+        r.write("pkg/net_test.go", 'const gw = "192.168.1.1"\n')
+        r.write("web/net.spec.ts", 'const gw = "192.168.1.1";\n')
         r.commit()
-        self.assertEqual(self.kinds(r), [("src/net.py", n, "restricted") for n in (1, 2, 4, 5, 6, 7)]
-                         + [("tests/test_net.py", 6, "restricted"), ("tests/test_net.py", 7, "restricted")])
-        self.assertEqual(len(self.kinds(r, parts=["-textbook"])), 16)
+        self.assertEqual(self.kinds(r), [("contest/protest_notes.md", 1, "restricted"),
+                                         ("src/latest_config.py", 1, "restricted")]
+                         + [("src/net.py", n, "restricted") for n in (1, 2, 4, 5, 6, 7, 10)]
+                         + [("tests/test_net.py", n, "restricted") for n in (6, 7)])
+        self.assertEqual(len(self.kinds(r, parts=["-textbook"])), 20)
+        self.assertEqual(len(self.kinds(r, parts=["-textbook", "-test-ipv6"])), 22)
+
+    def test_private_ipv6_in_a_test_file(self) -> None:
+        r = Repo()
+        lines = 'A = "fd12:3456:789a::17"\nB = "fe80::1ff:fe23:4567:890a"\n'
+        r.write("tests/test_v6.py", lines)
+        r.write("src/v6.py", lines)
+        r.commit()
+        src = [("src/v6.py", 1, "restricted"), ("src/v6.py", 2, "restricted")]
+        self.assertEqual(self.kinds(r), src)
+        self.assertEqual(self.kinds(r, parts=["-test-ipv6"]),
+                         src + [("tests/test_v6.py", 1, "restricted"), ("tests/test_v6.py", 2, "restricted")])
+        # Once the address plan holds IPv6, an address inside it is a finding in a test too.
+        self.assertEqual(self.kinds(r, facts={"subnets": [{"cidr": "fd12:3456:789a::/48"}]}),
+                         src + [("tests/test_v6.py", 1, "restricted")])
 
     def test_version_with_a_build_suffix_is_not_an_address(self) -> None:
         r = Repo()
