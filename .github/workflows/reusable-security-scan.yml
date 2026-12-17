@@ -29,6 +29,30 @@ on:
         description: "Space-separated internal DNS domains whose hostnames are restricted detail (for example corp.example.org). Empty: hostnames aren't checked"
         type: string
         default: ""
+      docs_boundary_parts:
+        description: "Docs boundary parts to switch, space-separated: NAME on, -NAME off, ?NAME warn-only (for example \"?device-shape -pattern-mac\"). Empty: the script's defaults. The parts are listed at the top of scripts/docs_boundary.py"
+        type: string
+        default: ""
+      windows_domains:
+        description: "Space-separated Windows (NetBIOS) domain names whose accounts are restricted detail. Empty: that form of account isn't checked"
+        type: string
+        default: ""
+      site_codes:
+        description: "Space-separated site codes for the device-shape, endpoint-shape and vlan-map parts. Empty: those parts report themselves as not run"
+        type: string
+        default: ""
+      public_hosts_file:
+        description: "Path in the calling repo's workspace to the public host names (one per line, or a public_hosts.json). A listed name is not a hostname finding. Empty: none"
+        type: string
+        default: ""
+      people_file:
+        description: "Path in the calling repo's workspace to full names, one per line, for the person part. Empty: the repo's own commit authors only"
+        type: string
+        default: ""
+      network_facts_dir:
+        description: "Path in the calling repo's workspace to a folder in the network facts store's layout (sites.json, vlans.json, subnets.json, devices.json, acl_rules.json) for the parts that need district facts. Empty: those parts report themselves as not run"
+        type: string
+        default: ""
 jobs:
   run:
     name: security-scan
@@ -191,10 +215,24 @@ jobs:
         env:
           BASE_SHA: ${{ github.event.pull_request.base.sha }}
           INTERNAL_DOMAINS: ${{ inputs.internal_domains }}
+          PARTS: ${{ inputs.docs_boundary_parts }}
+          WINDOWS_DOMAINS: ${{ inputs.windows_domains }}
+          SITE_CODES: ${{ inputs.site_codes }}
+          PUBLIC_HOSTS_FILE: ${{ inputs.public_hosts_file }}
+          PEOPLE_FILE: ${{ inputs.people_file }}
+          NETWORK_FACTS_DIR: ${{ inputs.network_facts_dir }}
         run: |
           args=()
           [ -n "$BASE_SHA" ] && args+=(--base "$BASE_SHA")
           for d in $INTERNAL_DOMAINS; do args+=(--domain "$d"); done
+          [ -n "$PARTS" ] && args+=(--parts "$PARTS")
+          for d in $WINDOWS_DOMAINS; do args+=(--netbios "$d"); done
+          for c in $SITE_CODES; do args+=(--site "$c"); done
+          # A path that is given and missing stops the run (exit 2): a part
+          # never passes for want of its input.
+          [ -n "$PUBLIC_HOSTS_FILE" ] && args+=(--public-hosts "$PUBLIC_HOSTS_FILE")
+          [ -n "$PEOPLE_FILE" ] && args+=(--people "$PEOPLE_FILE")
+          [ -n "$NETWORK_FACTS_DIR" ] && args+=(--facts "$NETWORK_FACTS_DIR")
           python3 -I .psd-docs-boundary/scripts/docs_boundary.py . "${args[@]}"
   dependency-review:
     name: dependency-review
