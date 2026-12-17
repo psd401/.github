@@ -11,6 +11,11 @@ Reads every file git tracks in REPO and reports:
               text file outside docs/restricted/ (standards/22 Part E: restricted
               detail lives in docs/restricted/ and nowhere else; tests and
               fixtures use made-up values such as RFC 5737 192.0.2.0/24).
+              Each finding says which of these it found and names the entry
+              of Part E's restricted list it falls under (ENTRIES below); a
+              kind of value the list does not name is not a finding.
+              A dotted number followed by an underscore and a build number
+              (a firmware version such as 10.9.8.7_65432) is not an address.
               The RFC 7042 documentation MACs (00:00:5E:00:53:xx and
               01:00:5E:90:10:xx) are the made-up MACs to use and are not
               findings; every other MAC is, a randomized one included
@@ -61,8 +66,11 @@ ALLOW = "docs-boundary: allow"
 IGNORE_ENTRIES = {f"{d}{s}" for d in ("docs/restricted", "docs") for s in ("", "/", "/*", "/**")}
 
 # The same patterns as psd401/netchange's boundary check (netchange_profile.py).
+# The last lookahead leaves out a firmware version with a build suffix (10.9.8.7_65432): the build number
+# ends the token. An address glued to anything else (10.9.8.7_backup, 10.9.8.7_20260101.cfg) is still matched.
 PRIVATE_V4 = re.compile(
-    r"(?<![\d.])(?:10\.\d{1,3}|172\.(?:1[6-9]|2\d|3[01])|192\.168)\.\d{1,3}\.\d{1,3}(?![\d.]*\d)")
+    r"(?<![\d.])(?:10\.\d{1,3}|172\.(?:1[6-9]|2\d|3[01])|192\.168)\.\d{1,3}\.\d{1,3}(?![\d.]*\d)"
+    r"(?!_\d+(?![\w-]|\.\w))")
 PRIVATE_V6 = re.compile(
     r"(?<![0-9A-Fa-f:])(?:f[cd][0-9a-f]{2}|fe[89ab][0-9a-f]):(?:[0-9a-f]*:)+[0-9a-f]*(?![0-9A-Fa-f:])",
     re.IGNORECASE)
@@ -71,6 +79,17 @@ MAC = re.compile(r"(?<![0-9A-Fa-f:-])(?:[0-9A-Fa-f]{2}[:-]){5}[0-9A-Fa-f]{2}(?![
 # RFC 7042 section 2.1.2: MAC addresses reserved for documentation, unicast and multicast.
 # They identify no device, so they are the made-up values a test or fixture should use.
 DOC_MAC_PREFIXES = ("00005e0053", "01005e9010")
+
+# What the restricted finding can hold: what the check calls it, and the entry of the restricted list in
+# psd-dev-standards standards/22 Part E ("PSD restricted list (rule 9)") that names its kind. The list is
+# closed: a pattern is added to this check only together with the entry that names what it finds, and a
+# value whose kind no entry names (a serial number, a bare VLAN id, the name of an ACL or object, a site
+# code, a model, a firmware version) is not a finding.
+ENTRIES = {
+    "address": ("a private IP address", "IP addresses"),
+    "mac": ("a MAC address", "device inventories with MAC addresses"),
+    "hostname": ("a hostname in an internal domain", "hostnames"),
+}
 
 MD_IMAGE = re.compile(r"!\[[^\]]*\]\(\s*<?(https?://[^)\s>]+)")
 HTML_IMAGE = re.compile(r"<img\b[^>]*\bsrc\s*=\s*[\"']?(https?://[^\"'\s>]+)", re.IGNORECASE)
@@ -150,12 +169,28 @@ def has_real_mac(line: str) -> bool:
     return False
 
 
+def restricted_parts(line: str, hosts: list[re.Pattern[str]]) -> list[str]:
+    """The ENTRIES keys of what the line holds; empty when it holds no restricted detail."""
+    parts = []
+    if PRIVATE_V4.search(line) or PRIVATE_V6.search(line):
+        parts.append("address")
+    if has_real_mac(line):
+        parts.append("mac")
+    if any(h.search(line) for h in hosts):
+        parts.append("hostname")
+    return parts
+
+
 def has_cloud_id(line: str) -> bool:
     return any(m.group(1).lower() not in CLOUD_ID_EXAMPLES for p in CLOUD_IDS for m in p.finditer(line))
 
 
-def findings(repo: Path, domains: list[str], cloud_ids: bool = False) -> list[tuple[str, int, str]]:
-    """(file, line, kind) for every finding; line 0 for a whole-repo finding."""
+def findings(repo: Path, domains: list[str], cloud_ids: bool = False,
+             parts: dict[tuple[str, int], list[str]] | None = None) -> list[tuple[str, int, str]]:
+    """(file, line, kind) for every finding; line 0 for a whole-repo finding.
+
+    When `parts` is given it is filled with (file, line) -> the ENTRIES keys found on each restricted line.
+    """
     hosts = [re.compile(r"(?<![@\w.-])[\w-]+(?:\.[\w-]+)*\." + re.escape(d) + r"\b", re.IGNORECASE)
              for d in domains]
     out: list[tuple[str, int, str]] = []
@@ -169,10 +204,11 @@ def findings(repo: Path, domains: list[str], cloud_ids: bool = False) -> list[tu
         restricted = rel.startswith(RESTRICTED_DIR) or rel.lower().endswith(IAC)
         markdown = rel.lower().endswith(MARKDOWN)
         for n, line in enumerate(text.splitlines(), 1):
-            if not restricted and ALLOW not in line and (PRIVATE_V4.search(line) or PRIVATE_V6.search(line)
-                                   or has_real_mac(line)
-                                   or any(h.search(line) for h in hosts)):
+            found = restricted_parts(line, hosts) if not restricted and ALLOW not in line else []
+            if found:
                 out.append((rel, n, "restricted"))
+                if parts is not None:
+                    parts[(rel, n)] = found
             if markdown:
                 for url in MD_IMAGE.findall(line) + HTML_IMAGE.findall(line):
                     if not BADGE.match(url):
@@ -183,16 +219,25 @@ def findings(repo: Path, domains: list[str], cloud_ids: bool = False) -> list[tu
     return out
 
 
+RESTRICTED_FIX = ("move it there or use a made-up value such as 192.0.2.10 or the documentation MAC "
+                  "00:00:5E:00:53:01 (standards/22 Part E)")
 MESSAGE = {
     "restricted": "restricted network detail (private address, MAC or internal hostname) outside docs/restricted/; "
-                  "move it there or use a made-up value such as 192.0.2.10 or the documentation MAC "
-                  "00:00:5E:00:53:01 (standards/22 Part E)",
+                  + RESTRICTED_FIX,
     "wiki-ignore": "docs/restricted/ exists but .openwikiignore doesn't list it (standards/22 Part E)",
     "image": "Markdown image from an outside URL; commit the image next to the document "
              "and use a relative path (standards/22 rule 3)",
     "cloud-id": "cloud account, project, tenant or subscription id; a public repo carries none "
                 "(standards/22 Part E)",
 }
+
+
+def message(kind: str, found: list[str] | None) -> str:
+    """The text of one finding. A restricted finding names what was found and its restricted list entry."""
+    if kind != "restricted" or not found:
+        return MESSAGE[kind]
+    what = "; ".join(f'{ENTRIES[p][0]} (restricted list entry "{ENTRIES[p][1]}")' for p in found)
+    return f"restricted network detail outside docs/restricted/: {what}; {RESTRICTED_FIX}"
 
 
 def main(argv: list[str]) -> int:
@@ -212,18 +257,19 @@ def main(argv: list[str]) -> int:
         else:
             print(f"unknown argument: {flag}")
             return 2
-    found = findings(repo, domains, cloud_ids)
+    parts: dict[tuple[str, int], list[str]] = {}
+    found = findings(repo, domains, cloud_ids, parts)
     added = added_lines(repo, base) if base else {}
     failing = [f for f in found if base and f[2] != "cloud-id"
                and (f[2] == "wiki-ignore" or f[1] in added.get(f[0], ()))]
     rest = [f for f in found if f not in failing]
     for rel, n, kind in failing:
         loc = f"file={rel}" + (f",line={n}" if n else "")
-        print(f"::error {loc}::{MESSAGE[kind]}")
+        print(f"::error {loc}::{message(kind, parts.get((rel, n)))}")
     for rel, n, kind in rest[:MAX_WARNINGS]:
         loc = f"file={rel}" + (f",line={n}" if n else "")
         why = "not enforced yet" if kind == "cloud-id" else "already in the repo"
-        print(f"::warning {loc}::{MESSAGE[kind]} ({why}; not failing this run)")
+        print(f"::warning {loc}::{message(kind, parts.get((rel, n)))} ({why}; not failing this run)")
     counts = {k: sum(1 for f in found if f[2] == k) for k in MESSAGE}
     print(f"docs boundary: {len(failing)} failing, {len(rest)} existing "
           f"(restricted {counts['restricted']}, image {counts['image']}, wiki-ignore {counts['wiki-ignore']}"
