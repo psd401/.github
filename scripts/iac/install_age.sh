@@ -3,7 +3,8 @@
 # ABOUTME: a pinned SHA-256. Prints the bin directory and appends it to GITHUB_PATH.
 # Usage: install_age.sh [DEST]   (default: $RUNNER_TEMP/age-bin)
 # Digests are GitHub's release asset digests for v1.3.2 (published 2026-08-29),
-# re-checked against a local download on 2026-10-23.
+# re-checked against a local download on 2026-10-23. The linux-arm64 digest was
+# added 2026-12-17 for arm64 GitHub runners and matched a local download that day.
 set -euo pipefail
 
 version="v1.3.2"
@@ -14,6 +15,9 @@ case "$(uname -s)-$(uname -m)" in
   Linux-x86_64)
     asset="age-${version}-linux-amd64.tar.gz"
     want="cbe24006683f8eb669266162894b9a522a1af52f2665fbc63a4bb032ed26ac10" ;;
+  Linux-aarch64)
+    asset="age-${version}-linux-arm64.tar.gz"
+    want="6b8dc4333c53a5a57c9e5834e3a48f92605d7154014cd07269ff3327db5d37f4" ;;
   Darwin-arm64)
     asset="age-${version}-darwin-arm64.tar.gz"
     want="e2020b073c44f692685a24d6abc378817eb81ffaaf49fd0531ef8565f767f2f5" ;;
