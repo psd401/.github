@@ -103,3 +103,54 @@ def test_workflow_validator_fails_a_wrongly_typed_optional_key_by_path_only(tmp_
     assert r.returncode == 1
     assert f"schema violation at {where} failed" in r.stderr
     assert "x-not-printed" not in r.stdout + r.stderr
+
+
+# Dependabot skip. On a Dependabot-triggered run Actions passes only Dependabot
+# secrets, so PSD_ENV_FILE_CONTENTS is empty there. github.actor stays the
+# original actor on a re-run, which keeps the original run's privileges
+# (https://docs.github.com/en/code-security/dependabot/troubleshooting-dependabot/troubleshooting-dependabot-on-github-actions,
+# read 2026-12-17).
+IS_DEPENDABOT = "github.actor == 'dependabot[bot]'"
+NOT_DEPENDABOT = "github.actor != 'dependabot[bot]'"
+JOB_STEPS = DOC["jobs"]["validate"]["steps"]
+SKIP = next(s for s in JOB_STEPS if s.get("if") == IS_DEPENDABOT)
+DECODE = next(s for s in JOB_STEPS if "PSD_ENV_FILE_CONTENTS" in (s.get("env") or {}))
+
+
+def test_job_itself_always_runs():
+    # A skipped job would skip every caller job that `needs:` it.
+    assert "if" not in DOC["jobs"]["validate"]
+
+
+def test_dependabot_skip_step_is_first_and_only_writes_the_summary():
+    assert JOB_STEPS[0] is SKIP
+    assert "uses" not in SKIP and "env" not in SKIP
+    assert '>> "$GITHUB_STEP_SUMMARY"' in SKIP["run"]
+    assert "${{" not in SKIP["run"]
+
+
+def test_every_other_step_is_guarded_off_for_dependabot():
+    for step in JOB_STEPS[1:]:
+        assert step.get("if") == NOT_DEPENDABOT, step.get("name") or step.get("uses")
+
+
+def test_skip_step_writes_one_summary_line(tmp_path):
+    summary = tmp_path / "summary.md"
+    r = subprocess.run(["bash", "-c", SKIP["run"]], env={"GITHUB_STEP_SUMMARY": str(summary)},
+                       capture_output=True, text=True)
+    assert r.returncode == 0, r.stderr
+    lines = summary.read_text().splitlines()
+    assert len(lines) == 1
+    assert "skipped" in lines[0] and "Dependabot" in lines[0]
+
+
+@pytest.mark.parametrize("value", [None, ""])
+def test_empty_secret_still_fails_for_other_actors(tmp_path, value):
+    env = {"PATH": "/usr/bin:/bin"}
+    if value is not None:
+        env["PSD_ENV_FILE_CONTENTS"] = value
+    r = subprocess.run(["bash", "-e", "-c", DECODE["run"]], env=env, cwd=tmp_path,
+                       capture_output=True, text=True)
+    assert r.returncode == 1
+    assert "PSD_ENV_FILE_CONTENTS is empty or unset" in r.stderr
+    assert DECODE["env"]["PSD_ENV_FILE_CONTENTS"] == "${{ secrets.PSD_ENV_FILE_CONTENTS }}"

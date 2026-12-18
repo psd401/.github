@@ -7,6 +7,15 @@
 # Never echoes PSD_ENV_FILE_CONTENTS or the decoded file: a failure reports
 # schema error paths only, never field values.
 #
+# Dependabot runs skip the check and pass. On a run Dependabot triggers,
+# Actions passes only Dependabot secrets, and there is no Dependabot secret
+# named PSD_ENV_FILE_CONTENTS, so the value is always empty there. The
+# condition is github.actor == 'dependabot[bot]': a re-run keeps the original
+# run's privileges, and github.actor (unlike github.triggering_actor) stays
+# the original actor on a re-run. The job still runs and succeeds, so the
+# caller's jobs that `needs:` it are not skipped. Any other actor with an
+# empty secret still fails exactly as before.
+#
 # The schema and the hash-locked validator deps come from this repo at the
 # commit the caller pinned (job.workflow_repository @ job.workflow_sha), not
 # from main. This repo is public, so the checkout needs no token.
@@ -36,7 +45,15 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 5
     steps:
+      - name: Skip on Dependabot runs
+        if: github.actor == 'dependabot[bot]'
+        run: >-
+          echo "env-file check skipped: Dependabot run. Dependabot-triggered
+          runs get only Dependabot secrets, so PSD_ENV_FILE_CONTENTS is empty
+          here by design." >> "$GITHUB_STEP_SUMMARY"
+
       - name: Checkout schema and locked deps (this repo, pinned commit)
+        if: github.actor != 'dependabot[bot]'
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           repository: ${{ job.workflow_repository }}
@@ -49,10 +66,12 @@ jobs:
           sparse-checkout-cone-mode: false
 
       - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
+        if: github.actor != 'dependabot[bot]'
         with:
           python-version: "3.12"
 
       - name: Install validator deps (hash-locked)
+        if: github.actor != 'dependabot[bot]'
         # tools/iac/requirements.txt pins jsonschema, pyyaml and every
         # transitive dependency with hashes, so pip refuses anything else
         # (psd-dev-standards standards/06 §4). How to regenerate it is in the
@@ -63,6 +82,7 @@ jobs:
           echo "$RUNNER_TEMP/env-check-venv/bin" >> "$GITHUB_PATH"
 
       - name: Write validator script
+        if: github.actor != 'dependabot[bot]'
         run: |
           cat > /tmp/validate_env_file.py <<'PY'
           import json
@@ -96,6 +116,7 @@ jobs:
           PY
 
       - name: Decode and validate (never echoes contents)
+        if: github.actor != 'dependabot[bot]'
         env:
           PSD_ENV_FILE_CONTENTS: ${{ secrets.PSD_ENV_FILE_CONTENTS }}
         run: |
