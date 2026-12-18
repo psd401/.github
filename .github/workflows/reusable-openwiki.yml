@@ -27,12 +27,20 @@
 # openwiki-smoke.yml runs this workflow against psd-standards-canary on the
 # bump PR before anyone merges it.
 #
-# Caller prerequisites: BEDROCK_API_KEY + PSD_AUTOMATION_APP_PRIVATE_KEY org
+# Caller prerequisites: BEDROCK_API_KEY + PSD_AUTOMATION_APP_PRIVATE_KEY
 # secrets, passed by name (not `secrets: inherit`, which hands the job every
 # secret; decision Kris, 2026-10-09). PR creation and self-merge run as
 # the psd-automation GitHub App — the org 'Actions can create/approve PRs'
 # toggle stays OFF (it only gates GITHUB_TOKEN); auditable bot identity per
 # standards/02 single-purpose-identity doctrine.
+#
+# Central runner: psd401/psd-dev-standards' central-openwiki.yml calls this
+# once per target repo with `repository`, and with `environment: openwiki`, a
+# main-only environment there that holds the two secrets, so no other repo
+# needs them (psd-dev-standards plans/central-openwiki.md). A calling job
+# can't set `environment:` itself; this job sets it from the input, and
+# GitHub then gives the job the environment's secrets, which the caller
+# still passes by name.
 name: Reusable OpenWiki Update
 
 on:
@@ -92,6 +100,10 @@ on:
         description: "Tell the generator to write staff by role, never by name, including names from commit messages and author fields (standard 04 rule 19). Turn off only for a public website repo that may name people"
         type: boolean
         default: true
+      environment:
+        description: "GitHub environment the job runs in, so the two secrets come from that environment (the central runner passes openwiki). Empty = no environment, as before. When set, a missing BEDROCK_API_KEY fails the run instead of skipping it"
+        type: string
+        default: ""
     secrets:
       # The only two secrets this workflow reads. Optional so a repo without
       # them skips cleanly (the gate step checks); callers still on
@@ -122,6 +134,12 @@ jobs:
     # a repo opts in with run_on_push. Schedule and manual runs are unchanged.
     if: github.event_name != 'push' || inputs.run_on_push
     runs-on: ubuntu-latest
+    # Empty (every per-repo caller) should run the job with no environment,
+    # as before this input existed. GitHub's docs say `environment` may be an
+    # expression with the inputs context but not what an empty result does,
+    # so the smoke test calls without it: a pull request changing this file
+    # runs that path before any release carries it.
+    environment: ${{ inputs.environment }}
     # 60 cut off a 16+ page update of psd-dev-standards (79-page wiki) while
     # it was still progressing (2026-11-26, psd-dev-standards#321).
     timeout-minutes: 120
@@ -141,8 +159,16 @@ jobs:
           BEFORE: ${{ github.event.before }}
           AFTER: ${{ github.event.after }}
           REPO: ${{ inputs.repository || github.repository }}
+          ENVIRONMENT: ${{ inputs.environment }}
         run: |
           if [ -z "$BEDROCK_KEY" ]; then
+            # A caller that names an environment chose to run: an empty secret
+            # there means the environment lacks it, or the run's branch isn't
+            # allowed to deploy to it. Say so rather than skip quietly.
+            if [ -n "$ENVIRONMENT" ]; then
+              echo "::error::BEDROCK_API_KEY is empty in environment '$ENVIRONMENT': add it as an environment secret, pass it by name, and run from a branch the environment allows."
+              exit 1
+            fi
             echo "BEDROCK_API_KEY not configured — skipping OpenWiki update."
             echo "configured=false" >> "$GITHUB_OUTPUT"
             exit 0
@@ -164,7 +190,9 @@ jobs:
 
       # Also used for checkout, so a dry run can read a private target repo
       # (the model test runs from .github against other repos). Scoped to the
-      # one target repo; read-only on a dry run.
+      # one target repo (`repositories`: with `owner` and no `repositories`
+      # the token would cover every repo the App is installed on); read-only
+      # on a dry run.
       - name: Mint automation app token
         if: steps.gate.outputs.configured == 'true'
         id: app-token
@@ -418,16 +446,19 @@ jobs:
         env:
           GH_TOKEN: ${{ steps.pr-token.outputs.token }}
           PR: ${{ steps.docs-pr.outputs.pull-request-number }}
+          # The PR is in the target repo, which is not the calling repo when
+          # `repository` is set (the central runner).
+          REPO: ${{ inputs.repository || github.repository }}
         # Merge now if GitHub allows it. In repos with required status checks
         # the checks haven't run yet, so GitHub refuses (reported by Mason
         # Pratz on classlink-mcp #18, 2026-10-08); then queue an auto-merge,
         # which needs the repo setting "Allow auto-merge". If neither works
         # (setting off, or a required review), the PR stays open.
         run: |
-          if gh pr merge "$PR" --repo "$GITHUB_REPOSITORY" --squash --delete-branch; then
+          if gh pr merge "$PR" --repo "$REPO" --squash --delete-branch; then
             exit 0
           fi
-          if gh pr merge "$PR" --repo "$GITHUB_REPOSITORY" --squash --delete-branch --auto; then
+          if gh pr merge "$PR" --repo "$REPO" --squash --delete-branch --auto; then
             echo "Docs PR #$PR will merge when its required checks pass." >> "$GITHUB_STEP_SUMMARY"
           else
             echo "::warning::Docs PR #$PR could not merge now or queue auto-merge (repo setting 'Allow auto-merge' off, or a required review) — left open for a human to merge."

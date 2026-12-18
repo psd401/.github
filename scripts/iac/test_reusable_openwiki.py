@@ -1,5 +1,5 @@
-# ABOUTME: Tests for reusable-openwiki.yml's staff_by_role input: the Run OpenWiki step, run under bash -e
-# ABOUTME: with a fake openwiki and node, sets the district rules for openwiki only when the input is on.
+# ABOUTME: Tests for reusable-openwiki.yml: the staff_by_role input (Run OpenWiki step run under bash -e with fakes),
+# ABOUTME: and the environment input, one-repo App tokens and target-repo merge the central runner relies on.
 """Generated wiki pages wrote staff names taken from commit messages
 (PSD401/.github#149). The CIO approved a rule for the generator on 2026-12-02:
 staff by role, never by name, including a name from a commit message or an
@@ -133,3 +133,87 @@ def test_a_failed_prompt_check_stops_the_run_before_openwiki(tmp_path):
     assert rc != 0
     assert seen is None
     assert args[2] == "on"
+
+
+# The central runner (psd401/psd-dev-standards central-openwiki.yml) calls this
+# reusable per target repo with `environment: openwiki`, so the App key and the
+# Bedrock key live in one main-only environment instead of org secrets every
+# repo can read (psd-dev-standards plans/central-openwiki.md).
+
+
+def test_environment_is_an_optional_string_input_empty_by_default():
+    spec = inputs()["environment"]
+    assert spec["type"] == "string"
+    assert spec["default"] == ""
+    assert not spec.get("required", False)
+
+
+def test_job_runs_in_the_environment_the_caller_names():
+    assert workflow()["jobs"]["run"]["environment"] == "${{ inputs.environment }}"
+
+
+def test_secrets_stay_optional_so_existing_callers_keep_working():
+    secrets = workflow()[True]["workflow_call"]["secrets"]
+    assert set(secrets) == {"BEDROCK_API_KEY", "PSD_AUTOMATION_APP_PRIVATE_KEY"}
+    assert all(spec["required"] is False for spec in secrets.values())
+
+
+def test_every_app_token_covers_only_the_target_repo_and_docs_permissions():
+    token_steps = [
+        s for s in workflow()["jobs"]["run"]["steps"]
+        if s.get("uses", "").startswith("actions/create-github-app-token@")
+    ]
+    assert len(token_steps) == 2
+    for step in token_steps:
+        w = step["with"]
+        assert w["repositories"] == "${{ steps.gate.outputs.repo_name }}"
+        assert w["owner"] == "PSD401"
+        perms = {k for k in w if k.startswith("permission-")}
+        assert perms == {"permission-contents", "permission-pull-requests"}, step["name"]
+
+
+def test_auto_merge_targets_the_documented_repo_not_the_caller():
+    step = step_named("Auto-merge docs PR")
+    assert step["env"]["REPO"] == "${{ inputs.repository || github.repository }}"
+    assert "GITHUB_REPOSITORY" not in step["run"]
+    assert step["run"].count('--repo "$REPO"') == 2
+
+
+def run_gate(tmp_path, bedrock_key, environment, repo="psd401/psd-standards-canary"):
+    script = tmp_path / "gate.sh"
+    script.write_text(step_named("Check provider secret and skip wiki-only pushes")["run"])
+    output = tmp_path / "output"
+    output.write_text("")
+    env = {
+        "PATH": os.environ["PATH"],
+        "GITHUB_OUTPUT": str(output),
+        "GITHUB_STEP_SUMMARY": str(tmp_path / "summary"),
+        "BEDROCK_KEY": bedrock_key,
+        "EVENT": "schedule",
+        "BEFORE": "",
+        "AFTER": "",
+        "REPO": repo,
+        "ENVIRONMENT": environment,
+    }
+    proc = subprocess.run(["bash", "-e", str(script)], cwd=tmp_path, env=env, capture_output=True, text=True)
+    return proc, output.read_text()
+
+
+def test_gate_still_skips_quietly_without_the_key_when_no_environment(tmp_path):
+    proc, out = run_gate(tmp_path, "", "")
+    assert proc.returncode == 0
+    assert "configured=false" in out
+
+
+def test_gate_fails_without_the_key_when_an_environment_is_named(tmp_path):
+    proc, out = run_gate(tmp_path, "", "openwiki")
+    assert proc.returncode != 0
+    assert "environment 'openwiki'" in proc.stdout
+    assert "configured=" not in out
+
+
+def test_gate_passes_the_target_repo_name_to_the_token_steps(tmp_path):
+    proc, out = run_gate(tmp_path, "not-a-key", "openwiki")
+    assert proc.returncode == 0
+    assert "configured=true" in out
+    assert "repo_name=psd-standards-canary" in out
