@@ -45,7 +45,8 @@ jobs:
       PSD_ENV_FILE_CONTENTS: ${{ secrets.PSD_ENV_FILE_CONTENTS }}
 ```
 
-- Inputs: `working_directory` (required), `environment`, `platform` (`aws`/`gcp`), `tier`, `aws_region`, `plan_role_arn`, `apply_role_arn`, `apply`, `plan_recipient`, `account_alias`, `tooling_ref`. Secrets: `PSD_ENV_FILE_CONTENTS` (required), `PSD_PLAN_KEY`. `INFRACOST_API_KEY` is accepted and ignored.
+- Inputs: `working_directory` (required), `environment`, `platform` (`aws`/`gcp`), `tier`, `aws_region`, `plan_role_arn`, `apply_role_arn`, `apply`, `plan_recipient`, `account_alias`, `tooling_ref`, `runner`. Secrets: `PSD_ENV_FILE_CONTENTS` (required), `PSD_PLAN_KEY`. `INFRACOST_API_KEY` is accepted and ignored.
+- `runner` works as in `reusable-psd-ci.yml` and `reusable-security-scan.yml`: `psd-linux` sends the jobs that hold no secret, request no `id-token` and run no Docker (`redaction-check`, `fmt / validate / tflint`, `build-artifacts`, `conftest`, `cost-diff`) to the org's CodeBuild runner on a private or internal repo. `env-file-check`, `plan`, `checkov` (a Docker action) and `apply` stay on `ubuntu-latest`, so the caller still passes its secrets. On `psd-linux`, a repo's `./build.sh` runs without Docker. Tests: `scripts/iac/test_reusable_runner_input.py`.
 - `policy/`, `scripts/iac/`, `schemas/iac/` and `tools/iac/` load from the pinned commit. `tooling_ref` overrides that ref; leave it empty except to test a change to those paths.
 - Python helpers install from `tools/iac/requirements.txt` with `pip --require-hashes` (yamllint, in the on-prem reusable, from `tools/iac/requirements-yamllint.txt`); age and conftest install through `scripts/iac/install_*.sh`, which check a pinned SHA-256.
 

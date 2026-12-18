@@ -84,9 +84,10 @@ job summary says why.
 
 ## A check runs on the CodeBuild runner
 
-Some private repos run `psd-ci`, `security-scan` and their own lint and test jobs on the
-org's AWS CodeBuild runner instead of GitHub's, so they don't use up the org's
-Actions minutes. The job log's "Set up job" step names a `codebuild-psd-ci-runner-` label.
+Some private repos run `psd-ci`, `security-scan`, the secret-free IaC checks
+(`redaction-check`, `fmt / validate / tflint`, `build-artifacts`, `conftest`, `cost-diff`)
+and their own lint and test jobs on the org's AWS CodeBuild runner instead of GitHub's,
+so they don't use up the org's Actions minutes. The job log's "Set up job" step names a `codebuild-psd-ci-runner-` label.
 
 - **It fails on a missing tool**: CodeBuild's Ubuntu image has fewer tools than GitHub's
   `ubuntu-latest`. Install the tool in a step, or ask Technology Services to move that
@@ -95,6 +96,9 @@ Actions minutes. The job log's "Set up job" step names a `codebuild-psd-ci-runne
   `PSD_LINUX_RUNNER` to `github`, then cancel and re-run the job.
 - **It needs a secret, OIDC or Docker**: that job can't run there (standard 04 rule 21).
   Leave its `runner` input unset.
+  The IaC checks reusable is the exception: it sends only its secret-free jobs there and
+  keeps `plan`, `checkov` and `apply` on GitHub's runner, so its caller passes `runner`
+  and its secrets together.
 
 ## A human approval is missing
 

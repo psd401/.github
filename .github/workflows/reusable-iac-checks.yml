@@ -110,6 +110,11 @@ name: Reusable IaC checks
         type: string
         required: false
         default: ""
+      runner:
+        # yamllint disable-line rule:line-length
+        description: "github (default): ubuntu-latest. psd-linux: the org's ephemeral AWS CodeBuild runner (group psd-linux-ci), which bills to AWS instead of the Actions allowance. Callers pass vars.PSD_LINUX_RUNNER (default github) as an expression; the org variable is visible only to repos in the runner group, so a repo outside it stays on ubuntu-latest. Public repos always get ubuntu-latest (free there; standard 04 rule 21 (d)). Only jobs with no secret, no id-token and no Docker take it (rule 21 (b)): here redaction-check, fmt / validate / tflint, build-artifacts, conftest and cost-diff. env-file-check, plan, checkov and apply stay on ubuntu-latest"
+        type: string
+        default: "github"
     secrets:
       INFRACOST_API_KEY:
         # yamllint disable-line rule:line-length
@@ -152,7 +157,12 @@ jobs:
     # its PR already checked. Skip it there (standards/08-iac.md
     # 'Redaction check' gates PRs).
     if: github.event_name != 'schedule'
-    runs-on: ubuntu-latest
+    # Runner chosen by inputs.runner (see its description). Only runs-on
+    # changes, never the job id or name, so required check names stay put.
+    # No secret, no id-token (rule 21 (b)). Needs only bash, git, grep and
+    # sed, which CodeBuild's Ubuntu image has.
+    # yamllint disable-line rule:line-length
+    runs-on: ${{ inputs.runner == 'psd-linux' && github.event.repository.visibility != 'public' && format('codebuild-psd-ci-runner-small-{0}-{1}', github.run_id, github.run_attempt) || 'ubuntu-latest' }}
     timeout-minutes: 10
     permissions:
       contents: read
@@ -214,7 +224,12 @@ jobs:
   fmt-validate-lint:
     name: fmt / validate / tflint
     needs: env-file-check
-    runs-on: ubuntu-latest
+    # Runner chosen by inputs.runner (see its description). Only runs-on
+    # changes, never the job id or name, so required check names stay put.
+    # No secret, no id-token (rule 21 (b)). terraform and tflint come from
+    # their setup actions below, not from the runner image.
+    # yamllint disable-line rule:line-length
+    runs-on: ${{ inputs.runner == 'psd-linux' && github.event.repository.visibility != 'public' && format('codebuild-psd-ci-runner-small-{0}-{1}', github.run_id, github.run_attempt) || 'ubuntu-latest' }}
     timeout-minutes: 10
     defaults:
       run:
@@ -250,7 +265,12 @@ jobs:
   build-artifacts:
     name: build-artifacts
     needs: fmt-validate-lint
-    runs-on: ubuntu-latest
+    # Runner chosen by inputs.runner (see its description). Only runs-on
+    # changes, never the job id or name, so required check names stay put.
+    # No secret, no id-token (rule 21 (b)). The caller's ./build.sh runs
+    # here: on psd-linux it gets the small project, which has no Docker.
+    # yamllint disable-line rule:line-length
+    runs-on: ${{ inputs.runner == 'psd-linux' && github.event.repository.visibility != 'public' && format('codebuild-psd-ci-runner-small-{0}-{1}', github.run_id, github.run_attempt) || 'ubuntu-latest' }}
     timeout-minutes: 15
     defaults:
       run:
@@ -277,6 +297,8 @@ jobs:
   plan:
     name: plan
     needs: build-artifacts
+    # Stays on ubuntu-latest whatever inputs.runner says: it requests
+    # id-token: write and reads PSD_ENV_FILE_CONTENTS (standard 04 rule 21 (b)).
     runs-on: ubuntu-latest
     timeout-minutes: 15
     permissions:
@@ -614,6 +636,8 @@ jobs:
   checkov:
     name: checkov
     needs: plan
+    # Stays on ubuntu-latest whatever inputs.runner says: checkov-action is a
+    # Docker container action, and the runner's small project has no Docker.
     runs-on: ubuntu-latest
     timeout-minutes: 10
     permissions:
@@ -719,7 +743,12 @@ jobs:
   conftest:
     name: conftest
     needs: plan
-    runs-on: ubuntu-latest
+    # Runner chosen by inputs.runner (see its description). Only runs-on
+    # changes, never the job id or name, so required check names stay put.
+    # No secret, no id-token (rule 21 (b)). conftest installs through
+    # install_conftest.sh and Python through setup-python below.
+    # yamllint disable-line rule:line-length
+    runs-on: ${{ inputs.runner == 'psd-linux' && github.event.repository.visibility != 'public' && format('codebuild-psd-ci-runner-small-{0}-{1}', github.run_id, github.run_attempt) || 'ubuntu-latest' }}
     timeout-minutes: 10
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -906,7 +935,13 @@ jobs:
     # Tier c-experiment skips it.
     if: inputs.tier != 'c-experiment'
     needs: plan
-    runs-on: ubuntu-latest
+    # Runner chosen by inputs.runner (see its description). Only runs-on
+    # changes, never the job id or name, so required check names stay put.
+    # No secret, no id-token (rule 21 (b)); the PR comment uses the job's
+    # own GITHUB_TOKEN. cost_diff.py is standard-library Python, and gh is
+    # on CodeBuild's image as on GitHub's.
+    # yamllint disable-line rule:line-length
+    runs-on: ${{ inputs.runner == 'psd-linux' && github.event.repository.visibility != 'public' && format('codebuild-psd-ci-runner-small-{0}-{1}', github.run_id, github.run_attempt) || 'ubuntu-latest' }}
     timeout-minutes: 10
     permissions:
       contents: read
@@ -1001,6 +1036,9 @@ jobs:
     if: inputs.apply && github.event_name != 'schedule'
     needs: [plan, checkov, conftest]
     environment: ${{ inputs.environment }}
+    # Stays on ubuntu-latest whatever inputs.runner says: it requests
+    # id-token: write and reads PSD_PLAN_KEY and PSD_ENV_FILE_CONTENTS
+    # (standard 04 rule 21 (b)).
     runs-on: ubuntu-latest
     timeout-minutes: 20
     permissions:
