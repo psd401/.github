@@ -61,11 +61,20 @@ jobs:
     concurrency:
       group: claude-review-${{ github.repository }}-${{ github.event.pull_request.number }}
       cancel-in-progress: true
+    # The review reads PR text, which anyone who can open a PR writes, so its
+    # token can comment on this PR and do nothing else (CIO security review,
+    # 2026-12-18; threat model: prompt injection by outside attackers). The
+    # action is given this job's GITHUB_TOKEN (github_token below) instead of
+    # exchanging OIDC for the Claude GitHub App token, which has contents,
+    # pull-requests and issues write. pull-requests: write is the scope
+    # GitHub accepts for a PR comment ("Create an issue comment": Issues or
+    # Pull requests write). id-token: write is gone: Bedrock signs in with
+    # BEDROCK_API_KEY, and only the App-token exchange used OIDC
+    # (src/github/token.ts at the pinned SHA).
     permissions:
       contents: read
-      pull-requests: read
+      pull-requests: write
       issues: read
-      id-token: write
     steps:
       # Dependabot-triggered and fork runs get no BEDROCK_API_KEY, so they
       # can't be reviewed. Before this check the job skipped on
@@ -90,6 +99,10 @@ jobs:
       # merge unreviewed (decision: Kris, 2026-12-01).
       # github.workflow_ref names the caller's file: the github context
       # describes the run, and the run is the caller's.
+      # Since the action is given github_token (2026-12-18) it no longer asks
+      # Anthropic for an App token, so that refusal no longer happens; this
+      # guard stays until Kris decides whether a PR that changes its own
+      # review caller should still be split out.
       - name: Refuse a PR that changes the review workflow along with other files
         env:
           GH_TOKEN: ${{ github.token }}
@@ -156,6 +169,11 @@ jobs:
           AWS_BEARER_TOKEN_BEDROCK: ${{ secrets.BEDROCK_API_KEY }}
         with:
           use_bedrock: "true"
+          # With github_token set the action skips the OIDC exchange and the
+          # App token's revoke step, and uses this token for gh and git
+          # (action.yml, src/github/token.ts setupGitHubToken at the pinned
+          # SHA). It expires with the job and reaches only this repository.
+          github_token: ${{ github.token }}
           allowed_bots: "dependabot"
           prompt: |
             Review pull request #${{ github.event.pull_request.number }} in
@@ -244,7 +262,10 @@ jobs:
             your Bash tool to leave the review as a single PR comment. Read the
             PR with `gh pr view ${{ github.event.pull_request.number }}` and
             `gh pr diff ${{ github.event.pull_request.number }}`; those are the
-            only gh commands you can run.
+            only gh commands you can run. Never pass --repo, -R, --edit-last or
+            --delete-last: a command containing them is refused, even inside
+            your comment's text, so describe those flags in words if a finding
+            needs them.
 
             After posting it, return important_open: the number of IMPORTANT
             findings your comment reports as new or still unresolved (on a
@@ -261,11 +282,24 @@ jobs:
           # (code.claude.com/docs/en/permissions, read 2026-11-25). Unlisted
           # commands are denied because allowed_bots keeps the action out of
           # auto mode (src/modes/permission-mode.ts at the pinned SHA).
+          # --disallowed-tools closes what the allow rules' trailing wildcard
+          # leaves open (CIO security review, 2026-12-18): --repo/-R anywhere in
+          # a gh command (another repository), and --edit-last/--delete-last,
+          # which with GITHUB_TOKEN act on the last github-actions[bot]
+          # comment, possibly another workflow's (a Terraform plan comment).
+          # A deny rule wins over an allow rule and matches a `*` anywhere in
+          # the command (code.claude.com/docs/en/permissions, read
+          # 2026-12-18). The token itself can't write to another repository.
+          # The repository's CLAUDE.md, AGENTS.md and .claude/ come from the
+          # base branch, not the PR head: the action restores them before
+          # Claude starts (restoreConfigFromBase in
+          # src/github/operations/restore-config.ts at the pinned SHA).
           # --json-schema makes the result a validated structured_output, which
           # the next step publishes, so the verdict is read as data, not prose.
           claude_args: >-
             --model ${{ inputs.model }} --max-turns ${{ inputs.max_turns }}
             --allowed-tools "Bash(gh pr comment ${{ github.event.pull_request.number }}:*),Bash(gh pr diff ${{ github.event.pull_request.number }}:*),Bash(gh pr view ${{ github.event.pull_request.number }}:*)"
+            --disallowed-tools "Bash(gh * --repo*),Bash(gh * -R*),Bash(gh * --edit-last*),Bash(gh * --delete-last*)"
             --json-schema '{"type":"object","properties":{"important_open":{"type":"integer","minimum":0}},"required":["important_open"],"additionalProperties":false}'
 
       # One annotation on this check run carries the verdict: the count of

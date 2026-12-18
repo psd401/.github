@@ -124,8 +124,17 @@ def allowed_tools():
     args = shlex.split(review_step()["with"]["claude_args"])
     assert args.count("--allowed-tools") == 1
     assert not {"--allowedTools", "--allowed_tools", "--permission-mode",
-                "--dangerously-skip-permissions"} & set(args)
+                "--dangerously-skip-permissions", "--disallowedTools"} & set(args)
     return args[args.index("--allowed-tools") + 1].split(",")
+
+
+def disallowed_tools():
+    args = shlex.split(review_step()["with"]["claude_args"])
+    assert args.count("--disallowed-tools") == 1
+    return args[args.index("--disallowed-tools") + 1].split(",")
+
+
+DENIED = ["Bash(gh * --repo*)", "Bash(gh * -R*)", "Bash(gh * --edit-last*)", "Bash(gh * --delete-last*)"]
 
 
 def test_existing_claude_args_unchanged():
@@ -168,10 +177,19 @@ def test_publish_step_reads_outputs_only_through_env():
     assert set(step_named(PUBLISH)["env"].values()) == set(EXPR.values())
 
 
-def test_job_needs_no_new_permissions():
+def test_job_token_can_only_comment():
+    # CIO security review, 2026-12-18: the review reads outside text, so its
+    # token may comment on the PR and nothing else. No id-token: the action
+    # gets this job's GITHUB_TOKEN instead of the write-capable App token.
     assert workflow()["jobs"]["run"]["permissions"] == {
-        "contents": "read", "pull-requests": "read", "issues": "read", "id-token": "write",
+        "contents": "read", "pull-requests": "write", "issues": "read",
     }
+
+
+def test_action_uses_the_job_token_not_the_app_token():
+    assert review_step()["with"]["github_token"] == "${{ github.token }}"
+    assert "additional_permissions" not in review_step()["with"]
+    assert "allowed_non_write_users" not in review_step()["with"]
 
 
 # --- behavior -------------------------------------------------------------
@@ -490,3 +508,50 @@ def test_an_unreadable_workflow_ref_warns_and_does_not_block(tmp_path, ref):
 
 def test_guard_reads_its_inputs_only_through_env():
     assert "${{" not in step_named(GUARD)["run"]
+
+
+# --- writes beyond a new comment on this PR (CIO security review, 2026-12-18) ---
+
+def test_deny_rules_are_exactly_these():
+    assert disallowed_tools() == DENIED
+
+
+def _denied(command):
+    # A deny rule's `*` matches any text, spaces included, anywhere in the
+    # command (code.claude.com/docs/en/permissions, read 2026-12-18).
+    for rule in disallowed_tools():
+        pattern = rule[len("Bash("):-1]
+        if re.fullmatch(".*".join(re.escape(p) for p in pattern.split("*")), command, re.S):
+            return True
+    return False
+
+
+@pytest.mark.parametrize("command", [
+    "gh pr comment 7 --repo other/repo --body x",
+    "gh pr comment 7 --body x --repo other/repo",
+    "gh pr comment 7 --body x --repo=other/repo",
+    "gh pr view 7 -R other/repo",
+    "gh pr view 7 -Rother/repo",
+    "gh pr diff 7 --repo other/repo",
+    "gh pr comment 7 --edit-last --body x",
+    "gh pr comment 7 --body x --edit-last --create-if-none",
+    "gh pr comment 7 --delete-last --yes",
+])
+def test_cross_repo_and_edit_or_delete_are_denied(command):
+    assert _denied(command)
+
+
+@pytest.mark.parametrize("command", [
+    "gh pr comment 7 --body 'IMPORTANT: src/app.py:3 reads the token'",
+    "gh pr view 7 --comments",
+    "gh pr view 7 --json files,title",
+    "gh pr diff 7",
+])
+def test_the_review_itself_is_not_denied(command):
+    assert not _denied(command)
+
+
+def test_prompt_warns_about_the_denied_flags():
+    prompt = review_step()["with"]["prompt"]
+    for flag in ("--repo", "-R", "--edit-last", "--delete-last"):
+        assert flag in prompt
