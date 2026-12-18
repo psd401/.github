@@ -50,9 +50,10 @@ class Repo:
         f.parent.mkdir(parents=True, exist_ok=True)
         f.write_text(text)
 
-    def commit(self) -> str:
+    def commit(self, author: str | None = None) -> str:
         sh(self.path, "add", "-A")
-        sh(self.path, "commit", "-q", "-m", "c")
+        who = ["-c", f"user.name={author}"] if author else []
+        sh(self.path, *who, "commit", "-q", "-m", "c")
         return sh(self.path, "rev-parse", "HEAD").strip()
 
     def run(self, *args: str) -> tuple[int, str]:
@@ -69,16 +70,16 @@ class Findings(unittest.TestCase):
     def test_private_addresses_and_macs_outside_restricted(self) -> None:
         r = Repo()
         r.write("README.md", f"core is {ADDR}\n")
-        r.write("tests/fixture.py", f'MAC = "{MAC}"\nV6 = "fd12:3456::1"\nDOT = "{MAC_DOTTED}"\n')
+        r.write("lab/fixture.py", f'MAC = "{MAC}"\nV6 = "fd12:3456::1"\nDOT = "{MAC_DOTTED}"\n')
         r.write("docs/restricted/hosts.md", f"{ADDR}\n")
         r.write(".openwikiignore", "docs/restricted/\n")
         r.write("ok.md", "doc range 192.0.2.10, public 8.8.8.8, version 10.2.3\n")
         r.commit()
         self.assertEqual(sorted(self.kinds(r)), [
             ("README.md", 1, "restricted"),
-            ("tests/fixture.py", 1, "restricted"),
-            ("tests/fixture.py", 2, "restricted"),
-            ("tests/fixture.py", 3, "restricted"),
+            ("lab/fixture.py", 1, "restricted"),
+            ("lab/fixture.py", 2, "restricted"),
+            ("lab/fixture.py", 3, "restricted"),
         ])
 
     def test_documentation_macs_are_not_findings(self) -> None:
@@ -313,6 +314,342 @@ class NonUtf8Diff(unittest.TestCase):
         self.assertEqual(code, 1, out)
         self.assertIn("::error file=capture.txt,line=2::", out)
         self.assertNotIn(ADDR, out)
+
+
+# A made-up certificate (openssl, key discarded): CN and SAN core1.net.example.org, SAN address 10.20.30.40.
+CERT_INTERNAL = (
+    "MIICVTCCAfugAwIBAgIJAMvA6kCLio7pMAoGCCqGSM49BAMCMCAxHjAcBgNVBAMM",
+    "FWNvcmUxLm5ldC5leGFtcGxlLm9yZzAeFw0yNjEyMTcxNzExMTJaFw0zNjEyMTQx",
+    "NzExMTJaMCAxHjAcBgNVBAMMFWNvcmUxLm5ldC5leGFtcGxlLm9yZzCCAUswggED",
+    "BgcqhkjOPQIBMIH3AgEBMCwGByqGSM49AQECIQD/////AAAAAQAAAAAAAAAAAAAA",
+    "AP///////////////zBbBCD/////AAAAAQAAAAAAAAAAAAAAAP//////////////",
+    "/AQgWsY12Ko6k+ez671VdpiGvGUdBrDMU7D2O848PifSYEsDFQDEnTYIhucEk2pm",
+    "eOETnSa3gZ9+kARBBGsX0fLhLEJH+Lzm5WOkQPJ3A32BLeszoPShOUXYmMKWT+NC",
+    "4v4af5uO5+tKfA+eFivOM1drMV7Oy7ZAaDe/UfUCIQD/////AAAAAP//////////",
+    "vOb6racXnoTzucrC/GMlUQIBAQNCAAQWg1Jmqf63gya/lZl4zJtMDaNkLlWohUA5",
+    "57Fqe7PFWgtajZwrOASErWhp2H0uajbqI8bsLN0mg1vx1r6HTO2DoyowKDAmBgNV",
+    "HREEHzAdghVjb3JlMS5uZXQuZXhhbXBsZS5vcmeHBAoUHigwCgYIKoZIzj0EAwID",
+    "SAAwRQIgGx9L84LY2H48v0pTdkexCF3raimLHPrsakemSQqZVx8CIQCfiK+BKBNv",
+    "P89xSEyld05vozYjcy90l2RV+o5UgkXf2Q==",
+)
+
+
+def pem(lines: tuple[str, ...]) -> str:
+    return "\n".join(("-----BEGIN CERTIFICATE-----", *lines, "-----END CERTIFICATE-----")) + "\n"
+
+
+def cert_like(names: tuple[str, ...] = (), addresses: tuple[bytes, ...] = ()) -> str:
+    """PEM text holding just the part of a certificate the check reads: a subject alternative name extension."""
+    import base64
+    general = b"".join(bytes([0x82, len(n)]) + n.encode() for n in names)
+    general += b"".join(bytes([0x87, len(a)]) + a for a in addresses)
+    seq = bytes([0x30, len(general)]) + general
+    der = b"\x06\x03\x55\x1d\x11" + bytes([0x04, len(seq)]) + seq
+    text = base64.b64encode(b"\x30\x82\x01\x00" + der).decode()
+    return pem(tuple(text[i:i + 64] for i in range(0, len(text), 64)))
+
+
+class Parts(unittest.TestCase):
+    """The parts of the check: each is switched by name, cites its rule, and prints no value."""
+
+    def kinds(self, repo: Repo, *domains: str, facts: dict | None = None, **options) -> list[tuple[str, int, str]]:
+        tmp = None
+        if facts is not None:
+            import json
+            tmp = tempfile.TemporaryDirectory()
+            for name, value in facts.items():
+                (Path(tmp.name) / f"{name}.json").write_text(json.dumps(value))
+            options["facts"] = Path(tmp.name)
+        return sorted(db.findings(repo.path, list(domains), opts=db.Options(**options)))
+
+    def test_default_parts_and_switching_one_off(self) -> None:
+        r = Repo()
+        r.write("a.md", f"{ADDR}\n{MAC}\n")
+        r.commit()
+        self.assertEqual(self.kinds(r), [("a.md", 1, "restricted"), ("a.md", 2, "restricted")])
+        self.assertEqual(self.kinds(r, parts=["-mac"]), [("a.md", 1, "restricted")])
+        self.assertEqual(self.kinds(r, parts=["-address"]), [("a.md", 2, "restricted")])
+
+    def test_unknown_part_is_refused(self) -> None:
+        r = Repo()
+        r.write("a.md", "x\n")
+        r.commit()
+        code, out = r.run("--parts", "no-such-part")
+        self.assertEqual(code, 2, out)
+        self.assertIn("unknown part", out)
+
+    def test_version_string_is_not_an_address(self) -> None:
+        r = Repo()
+        r.write("notes.md", "the AP runs AOS 10.4.1.9 today\n"
+                            "firmware_version: 10.4.1.9\n"
+                            "image (10.4.1.9 build 91234) is on the server\n"
+                            f"upgrade the switch at {ADDR} tonight\n"
+                            f"version 2 of the plan moves {ADDR}\n")
+        r.commit()
+        self.assertEqual(self.kinds(r), [("notes.md", 4, "restricted"), ("notes.md", 5, "restricted")])
+        self.assertEqual(len(self.kinds(r, parts=["-version"])), 5)
+
+    def test_pattern_mac_is_made_up_on_sight(self) -> None:
+        r = Repo()
+        r.write("t.py", 'A = "aa:bb:cc:dd:ee:ff"\nB = "00:11:22:33:44:55"\nC = "1111.1111.1111"\n'
+                        f'D = "de:ad:be:ef:00:01"\nE = "{MAC}"\n')
+        r.commit()
+        self.assertEqual(self.kinds(r), [("t.py", 5, "restricted")])
+        self.assertEqual(len(self.kinds(r, parts=["-pattern-mac"])), 5)
+
+    def test_public_host_list_clears_a_listed_name(self) -> None:
+        r = Repo()
+        r.write("a.md", "see www.example.org\nssh core1.net.example.org\n")
+        r.commit()
+        self.assertEqual(len(self.kinds(r, "example.org")), 2)
+        self.assertEqual(self.kinds(r, "example.org", public_hosts=["WWW.example.org"]),
+                         [("a.md", 2, "restricted")])
+
+    def test_certificate_that_names_a_private_address_or_internal_host(self) -> None:
+        r = Repo()
+        r.write("certs/real-shape.pem", pem(CERT_INTERNAL))
+        r.write("certs/address.pem", "# pinned\n" + cert_like(addresses=(bytes([10, 20, 30, 40]),)))
+        r.write("certs/name.pem", cert_like(names=("core2.net.example.org",)))
+        r.write("certs/public.pem", cert_like(names=("www.example.com",), addresses=(bytes([192, 0, 2, 10]),)))
+        r.write("docs/restricted/pinned.pem", pem(CERT_INTERNAL))
+        r.write(".openwikiignore", "docs/restricted/\n")
+        r.commit()
+        self.assertEqual(self.kinds(r), [("certs/address.pem", 2, "restricted"),
+                                         ("certs/real-shape.pem", 1, "restricted")])
+        self.assertEqual(self.kinds(r, "example.org"), [("certs/address.pem", 2, "restricted"),
+                                                        ("certs/name.pem", 1, "restricted"),
+                                                        ("certs/real-shape.pem", 1, "restricted")])
+        self.assertEqual(self.kinds(r, "example.org", parts=["-certificate"]), [])
+
+    def test_locator_form(self) -> None:
+        r = Repo()
+        good = ["secret://keychain/BOOKSTACK_TOKEN", "secret://actions/DEPLOY_ROLE_ARN",
+                "secret://aws-sm/prod/example-app/db#password",
+                "secret://bitwarden/Vendor%20Accounts/example-vendor-console#password",
+                "the form is `secret://<store>/<item>`, and a tool refuses input with secret:// in it",
+                "(see secret://keychain/BOOKSTACK_TOKEN).", "write secret://... where the value would go",
+                'assert refuses("secret://bitwarden/example")',
+                # A regular expression for the form is prose about the form, not a locator.
+                "the forms: `^secret://(keychain|actions)/[A-Z][A-Z0-9_]*$`",
+                "and `^secret://aws-sm/[A-Za-z0-9/_+=.@-]+(#[A-Za-z0-9_.-]+)?$`"]
+        bad = ["password: secret://bitwarden/switch-admin", "secret://keychain/bookstack_token",
+               "secret://vault/network/core"]
+        r.write("docs/runbook.md", "\n".join(good + bad) + "\n")
+        r.write("docs/restricted/plan.md", bad[0] + "\n")
+        r.write(".openwikiignore", "docs/restricted/\n")
+        r.commit()
+        self.assertEqual(self.kinds(r), [("docs/restricted/plan.md", 1, "locator")]
+                         + [("docs/runbook.md", n, "locator") for n in (11, 12, 13)])
+        self.assertEqual(self.kinds(r, parts=["-locator"]), [])
+
+    def test_person_is_a_commit_author_outside_a_dated_attribution(self) -> None:
+        r = Repo()
+        r.write("seed.md", "x\n")
+        r.commit(author="Robin Example")
+        r.write("bot.md", "y\n")
+        r.commit(author="dependabot[bot]")
+        r.write("notes.md", "Robin Example approved the change\n"
+                            "ask Robin which uplink to use\n"
+                            "Decided (Robin, 2026-11-25): keep both uplinks\n"
+                            "a robin sat on the antenna; Robinson Road is the east site\n"
+                            "dependabot opened it\n")
+        r.commit()
+        self.assertEqual(self.kinds(r), [])
+        self.assertEqual(self.kinds(r, parts=["person"]), [("notes.md", 1, "person"), ("notes.md", 2, "person")])
+
+    def test_person_from_a_list_the_caller_passes(self) -> None:
+        r = Repo()
+        r.write("notes.md", "Jordan Sample owns the firewall\nask Jordan about it\nper Jordan Sample, 2026-12-01\n"
+                            "the river Jordan; Samples are in the lab\n")
+        r.write("docs/restricted/deviations.yaml", "approved_by: Jordan\n")
+        r.write(".openwikiignore", "docs/restricted/\n")
+        r.commit()
+        self.assertEqual(self.kinds(r, parts=["person"]), [])
+        self.assertEqual(self.kinds(r, parts=["person"], people=["Jordan Sample"]),
+                         [("notes.md", 1, "person"), ("notes.md", 2, "person"), ("notes.md", 4, "person")])
+        self.assertEqual(self.kinds(r, people=["Jordan Sample"]), [])
+        people = r.path.parent / f"{r.path.name}-people.txt"
+        people.write_text("# staff\nJordan Sample\n")
+        code, out = r.run("--parts", "person", "--people", str(people))
+        people.unlink()
+        self.assertEqual(code, 0, out)
+        self.assertIn("person 3", out)
+        self.assertNotIn("Jordan", out)
+
+    def test_textbook_address_in_a_test_of_address_handling(self) -> None:
+        r = Repo()
+        lines = ('assert is_private("192.168.2.1")\n'          # the same in every network
+                 'GATEWAY = "192.168.0.1"\n'
+                 'NET = "172.16.0.0/12"\n'
+                 'a, b = "10.2.3.4", "10.77.77.77"\n'       # counting or repeated octets: made up on sight
+                 'ULA = "fd00::1"\n'
+                 f'HOST = "{ADDR}"\n'                        # a specific address: still a finding
+                 'PEER = "10.61.7.212"\n'
+                 # the private ranges themselves, written as ranges: the same in every network, in any file
+                 'RANGES = "10.0.0.0/8 172.16.0.0/12 192.168.0.0/16 fc00::/7 fd00::/8 fe80::/10"\n'
+                 'NOT_AN_ADDRESS = "10.300.1.1"\n'
+                 'HOST6 = "fd12:3456:789a::17"\n')          # a specific IPv6 address: still a finding
+        r.write("tests/test_net.py", lines)
+        r.write("src/net.py", lines)
+        # A test file is one in a test folder or named as a test, not any path that holds the letters.
+        r.write("src/latest_config.py", 'GATEWAY = "192.168.0.1"\n')
+        r.write("contest/protest_notes.md", "gateway 192.168.0.1\n")
+        r.write("pkg/net_test.go", 'const gw = "192.168.0.1"\n')
+        r.write("web/net.spec.ts", 'const gw = "192.168.0.1";\n')
+        r.commit()
+        self.assertEqual(self.kinds(r), [("contest/protest_notes.md", 1, "restricted"),
+                                         ("src/latest_config.py", 1, "restricted")]
+                         + [("src/net.py", n, "restricted") for n in (1, 2, 4, 5, 6, 7, 10)]
+                         + [("tests/test_net.py", n, "restricted") for n in (6, 7)])
+        self.assertEqual(len(self.kinds(r, parts=["-textbook"])), 20)
+        self.assertEqual(len(self.kinds(r, parts=["-textbook", "-test-ipv6"])), 22)
+
+    def test_private_ipv6_in_a_test_file(self) -> None:
+        r = Repo()
+        lines = 'A = "fd12:3456:789a::17"\nB = "fe80::1ff:fe23:4567:890a"\n'
+        r.write("tests/test_v6.py", lines)
+        r.write("src/v6.py", lines)
+        r.commit()
+        src = [("src/v6.py", 1, "restricted"), ("src/v6.py", 2, "restricted")]
+        self.assertEqual(self.kinds(r), src)
+        self.assertEqual(self.kinds(r, parts=["-test-ipv6"]),
+                         src + [("tests/test_v6.py", 1, "restricted"), ("tests/test_v6.py", 2, "restricted")])
+        # Once the address plan holds IPv6, an address inside it is a finding in a test too.
+        self.assertEqual(self.kinds(r, facts={"subnets": [{"cidr": "fd12:3456:789a::/48"}]}),
+                         src + [("tests/test_v6.py", 1, "restricted")])
+
+    def test_version_with_a_build_suffix_is_not_an_address(self) -> None:
+        r = Repo()
+        r.write("notes.md", "image 10.4.1.9_91234 is staged\n"
+                            f"copy {ADDR}_backup.cfg\n")
+        r.commit()
+        self.assertEqual(self.kinds(r), [("notes.md", 2, "restricted")])
+
+    def test_newline_escapes_are_not_domain_accounts(self) -> None:
+        r = Repo()
+        r.write("t.py", 'print("EXAMPLE\\nnext\\nlast")\n'
+                        'user = "EXAMPLE\\\\nadia"\n')
+        r.commit()
+        self.assertEqual(self.kinds(r, netbios=["EXAMPLE"]), [("t.py", 2, "restricted")])
+
+    def test_account_names_need_the_domain_or_the_windows_domain(self) -> None:
+        r = Repo()
+        r.write("README.md", "runs as EXAMPLE\\svc_backup on the server\n"
+                             'PRINCIPAL = "svc_backup@EXAMPLE.ORG"\n'
+                             "bind as CN=svc_backup,OU=Service,DC=example,DC=org\n"
+                             "mail me@example.org or EXAMPLE\\test_user, test@EXAMPLE.ORG\n"
+                             'print("EXAMPLE\\nNext line")\n'
+                             "OTHER\\svc_backup and svc_backup@OTHER.TEST are someone else's\n")
+        r.commit()
+        self.assertEqual(self.kinds(r), [])
+        self.assertEqual(self.kinds(r, "example.org", netbios=["EXAMPLE"]),
+                         [("README.md", n, "restricted") for n in (1, 2, 3)])
+        self.assertEqual(self.kinds(r, "example.org", netbios=["EXAMPLE"], parts=["-account"]), [])
+
+    def test_device_shaped_name_at_a_named_site(self) -> None:
+        r = Repo()
+        r.write("t.py", 'CORE = "NORTH-MDF-1"\nlab = "WEST-MDF-1"\ngroup = "NORTH-APs"\nlower = "east-sw-12"\n'
+                        'ap = "NORTH-AP-12"\nap2 = "APNORTH-Gym-1a2b"\n')
+        r.commit()
+        self.assertEqual(self.kinds(r, sites=["NORTH", "EAST"]), [])
+        self.assertEqual(self.kinds(r, sites=["NORTH", "EAST"], parts=["device-shape"]),
+                         [("t.py", 1, "restricted"), ("t.py", 4, "restricted")])
+        self.assertEqual(self.kinds(r, sites=["NORTH", "EAST"], parts=["endpoint-shape"]),
+                         [("t.py", 5, "restricted"), ("t.py", 6, "restricted")])
+        self.assertEqual(self.kinds(r, parts=["device-shape", "endpoint-shape"]), [])
+
+    def test_device_name_from_the_facts(self) -> None:
+        r = Repo()
+        r.write("t.txt", "show run on NORTH-MDF-1\nsaved north-mdf-1-backup.cfg\nNORTH-MDF-2 is made up\n"
+                         "roamed to APNORTH-Gym-1a2b\nNORTH-MDF-1  # docs-boundary: allow\n")
+        r.commit()
+        facts = {"devices": {"NORTH-MDF-1": {"class": "backbone"}, "APNORTH-Gym-1a2b": {"class": "endpoint"}}}
+        self.assertEqual(self.kinds(r, facts=facts), [])
+        self.assertEqual(self.kinds(r, facts=facts, parts=["device-name"]),
+                         [("t.txt", 1, "restricted"), ("t.txt", 2, "restricted")])
+        self.assertEqual(self.kinds(r, facts=facts, parts=["endpoint-name"]), [("t.txt", 4, "restricted")])
+
+    def test_vlan_map_is_an_id_tied_to_a_site_or_its_network_name(self) -> None:
+        r = Repo()
+        r.write("a.md", "vlan 99 is the management network at NORTH\nvlan 99\n    name management\n"
+                        "vlan 99 name management\nvlan 98 name management\nNORTH has two closets\n")
+        r.commit()
+        facts = {"sites": {"NORTH": {"name": "North Elementary"}}, "vlans": {"99": {"name": "management"}}}
+        self.assertEqual(self.kinds(r, facts=facts), [])
+        self.assertEqual(self.kinds(r, facts=facts, parts=["vlan-map"]),
+                         [("a.md", 1, "restricted"), ("a.md", 4, "restricted")])
+
+    def test_rule_content_is_a_district_rule_that_names_an_object(self) -> None:
+        r = Repo()
+        r.write("t.py", 'RULE = "permit ip any object-group PRINT-SERVERS"\n'
+                        'GENERIC = "permit tcp any host 198.51.100.7 eq 443"\n'
+                        '{"name": "Step-One", "commands": ["permit tcp any host 198.51.100.7 eq 443"]}\n'
+                        'OTHER = "deny ip any object-group LAB-HOSTS"\n'
+                        '    set srcaddr "Guest-Wifi"\n')
+        r.commit()
+        facts = {"acl_rules": ["20 permit ip any object-group PRINT-SERVERS", "10 permit tcp any host 192.0.2.10 eq 443",
+                               'set srcaddr "Guest-Wifi"']}
+        self.assertEqual(self.kinds(r, facts=facts), [])
+        self.assertEqual(self.kinds(r, facts=facts, parts=["rule-content"]),
+                         [("t.py", 1, "restricted"), ("t.py", 5, "restricted")])
+
+    def test_address_plan_clears_what_is_outside_it_and_finds_prefixes(self) -> None:
+        r = Repo()
+        r.write("t.py", f'A = "{ADDR}"\nB = "10.99.1.1"\nV6 = "fd12:3456::1"\n'
+                        'if src.startswith("10.20."):\n    nets = ["10.%d.30.0/24" % o for o in octets]\n'
+                        'if src.startswith("10.99."):\nprivate = src.startswith("10.") or src.startswith("192.168.")\n')
+        r.commit()
+        self.assertEqual([n for _, n, _ in self.kinds(r)], [1, 2, 3])
+        facts = {"subnets": [{"cidr": "10.20.0.0/16"}, {"cidr": "10.21.30.0/24", "site": "NORTH"}]}
+        self.assertEqual([n for _, n, _ in self.kinds(r, facts=facts)], [1, 2, 3])
+        self.assertEqual([n for _, n, _ in self.kinds(r, facts=facts, parts=["address-plan"])], [1])
+        self.assertEqual([n for _, n, _ in self.kinds(r, facts=facts, parts=["address-plan", "address-prefix"])],
+                         [1, 4, 5])
+
+    def test_a_part_without_its_input_is_reported_as_not_run(self) -> None:
+        r = Repo()
+        r.write("a.md", "NORTH-MDF-1\n")
+        base = r.commit()
+        code, out = r.run("--base", base, "--parts", "device-name vlan-map person")
+        self.assertEqual(code, 0, out)
+        self.assertIn("not run: device-name, vlan-map (no facts)", out)
+        self.assertNotIn("not run: person", out)
+
+    def test_warn_only_part_never_fails_a_pull_request(self) -> None:
+        r = Repo()
+        r.write("a.md", "x\n")
+        base = r.commit()
+        r.write("a.md", "x\nsecret://vault/network/core\n")
+        r.commit()
+        code, out = r.run("--base", base)
+        self.assertEqual(code, 1, out)
+        self.assertIn("::error file=a.md,line=2::", out)
+        code, out = r.run("--base", base, "--parts", "?locator")
+        self.assertEqual(code, 0, out)
+        self.assertIn("::warning file=a.md,line=2::", out)
+        self.assertIn("warn-only", out)
+
+    def test_each_finding_names_what_it_found_and_never_the_value(self) -> None:
+        r = Repo()
+        r.write("a.md", "x\n")
+        r.write("scratch/a.py", "x\n")
+        base = r.commit()
+        r.write("a.md", "x\nhttps://core1.net.example.org:8443/admin\nruns as EXAMPLE\\svc_backup\n"
+                        "NORTH-MDF-1 uplink\nsecret://vault/network/core\n")
+        r.write("scratch/a.py", f'x\nHOST = "{ADDR}"\n')
+        r.commit()
+        code, out = r.run("--base", base, "--domain", "example.org", "--netbios", "EXAMPLE", "--site", "NORTH",
+                          "--parts", "device-shape")
+        self.assertEqual(code, 1, out)
+        lines = {ln.split("::")[1]: ln for ln in out.splitlines() if ln.startswith("::error")}
+        self.assertIn('restricted list entry "hostnames"', lines["error file=a.md,line=2"])
+        self.assertIn('restricted list entry "ports and paths"', lines["error file=a.md,line=2"])
+        self.assertIn('restricted list entry "account, service and share names"', lines["error file=a.md,line=3"])
+        self.assertIn("device", lines["error file=a.md,line=4"])
+        self.assertIn("04 rule 26", lines["error file=a.md,line=5"])
+        self.assertIn("22 rule 16", lines["error file=scratch/a.py,line=2"])
+        for value in ("core1", "8443", "svc_backup", "NORTH-MDF", "vault/network", ADDR):
+            self.assertNotIn(value, out, value)
 
 
 if __name__ == "__main__":
