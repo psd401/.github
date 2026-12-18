@@ -45,7 +45,8 @@ jobs:
       PSD_ENV_FILE_CONTENTS: ${{ secrets.PSD_ENV_FILE_CONTENTS }}
 ```
 
-- Inputs: `working_directory` (required), `environment`, `platform` (`aws`/`gcp`), `tier`, `aws_region`, `plan_role_arn`, `apply_role_arn`, `apply`, `plan_recipient`, `account_alias`, `tooling_ref`. Secrets: `PSD_ENV_FILE_CONTENTS` (required), `PSD_PLAN_KEY`. `INFRACOST_API_KEY` is accepted and ignored.
+- Inputs: `working_directory` (required), `environment`, `platform` (`aws`/`gcp`), `tier`, `aws_region`, `plan_role_arn`, `apply_role_arn`, `apply`, `plan_recipient`, `account_alias`, `tooling_ref`, `runner`. Secrets: `PSD_ENV_FILE_CONTENTS` (required), `PSD_PLAN_KEY`. `INFRACOST_API_KEY` is accepted and ignored.
+- `runner` (optional, default `github`): pass `${{ vars.PSD_LINUX_RUNNER || 'github' }}` to run `redaction-check`, `fmt / validate / tflint`, `conftest` and `cost-diff` on the org's ephemeral CodeBuild runner in a private repo. They hold no secret, id-token or cloud credential and run no Docker. `env-file-check`, `build-artifacts`, `plan`, `checkov` and `apply` stay on `ubuntu-latest`. Tests: `scripts/iac/test_reusable_iac_checks_runner.py`.
 - `policy/`, `scripts/iac/`, `schemas/iac/` and `tools/iac/` load from the pinned commit. `tooling_ref` overrides that ref; leave it empty except to test a change to those paths.
 - Python helpers install from `tools/iac/requirements.txt` with `pip --require-hashes` (yamllint, in the on-prem reusable, from `tools/iac/requirements-yamllint.txt`); age and conftest install through `scripts/iac/install_*.sh`, which check a pinned SHA-256.
 

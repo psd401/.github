@@ -84,8 +84,9 @@ job summary says why.
 
 ## A check runs on the CodeBuild runner
 
-Some private repos run `psd-ci`, `security-scan` and their own lint and test jobs on the
-org's AWS CodeBuild runner instead of GitHub's, so they don't use up the org's
+Some private repos run `psd-ci`, `security-scan`, the IaC checks' static jobs
+(`redaction-check`, `fmt / validate / tflint`, `conftest`, `cost-diff`) and their own lint and
+test jobs on the org's AWS CodeBuild runner instead of GitHub's, so they don't use up the org's
 Actions minutes. The job log's "Set up job" step names a `codebuild-psd-ci-runner-` label.
 
 - **It fails on a missing tool**: CodeBuild's Ubuntu image has fewer tools than GitHub's

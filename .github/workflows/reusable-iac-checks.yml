@@ -110,6 +110,11 @@ name: Reusable IaC checks
         type: string
         required: false
         default: ""
+      runner:
+        # yamllint disable-line rule:line-length
+        description: "github (default): ubuntu-latest. psd-linux: the org's ephemeral AWS CodeBuild runner (group psd-linux-ci), which bills to AWS instead of the Actions allowance, for redaction-check, fmt / validate / tflint, conftest and cost-diff only: the jobs that read no secret, request no id-token, hold no cloud credential and run no Docker (standard 04 rule 21 (b)). env-file-check, build-artifacts, plan, checkov and apply stay on ubuntu-latest whatever this says. Callers pass vars.PSD_LINUX_RUNNER (default github) as an expression. Public repos always get ubuntu-latest (rule 21 (d))."
+        type: string
+        default: "github"
     secrets:
       INFRACOST_API_KEY:
         # yamllint disable-line rule:line-length
@@ -152,7 +157,10 @@ jobs:
     # its PR already checked. Skip it there (standards/08-iac.md
     # 'Redaction check' gates PRs).
     if: github.event_name != 'schedule'
-    runs-on: ubuntu-latest
+    # Runner chosen by inputs.runner (see its description): no secret, no
+    # id-token, only git and the pinned redaction script. Only runs-on
+    # changes, never the job id or name, so required check names stay put.
+    runs-on: ${{ inputs.runner == 'psd-linux' && github.event.repository.visibility != 'public' && format('codebuild-psd-ci-runner-small-{0}-{1}', github.run_id, github.run_attempt) || 'ubuntu-latest' }}
     timeout-minutes: 10
     permissions:
       contents: read
@@ -214,7 +222,10 @@ jobs:
   fmt-validate-lint:
     name: fmt / validate / tflint
     needs: env-file-check
-    runs-on: ubuntu-latest
+    # Runner chosen by inputs.runner (see its description): no secret, no
+    # id-token, and init runs with -backend=false, so no state or cloud
+    # access. Only runs-on changes, never the job id or name.
+    runs-on: ${{ inputs.runner == 'psd-linux' && github.event.repository.visibility != 'public' && format('codebuild-psd-ci-runner-small-{0}-{1}', github.run_id, github.run_attempt) || 'ubuntu-latest' }}
     timeout-minutes: 10
     defaults:
       run:
@@ -250,6 +261,9 @@ jobs:
   build-artifacts:
     name: build-artifacts
     needs: fmt-validate-lint
+    # Stays on ubuntu-latest whatever inputs.runner says: it runs the
+    # caller's ./build.sh, which may build a container image, and the
+    # CodeBuild small project has no Docker daemon.
     runs-on: ubuntu-latest
     timeout-minutes: 15
     defaults:
@@ -614,6 +628,9 @@ jobs:
   checkov:
     name: checkov
     needs: plan
+    # Stays on ubuntu-latest whatever inputs.runner says:
+    # bridgecrewio/checkov-action is a Docker container action, and the
+    # CodeBuild small project has no Docker daemon.
     runs-on: ubuntu-latest
     timeout-minutes: 10
     permissions:
@@ -719,7 +736,10 @@ jobs:
   conftest:
     name: conftest
     needs: plan
-    runs-on: ubuntu-latest
+    # Runner chosen by inputs.runner (see its description): no secret, no
+    # id-token; reads only the redacted plan artifact and this repo's
+    # policy. Only runs-on changes, never the job id or name.
+    runs-on: ${{ inputs.runner == 'psd-linux' && github.event.repository.visibility != 'public' && format('codebuild-psd-ci-runner-small-{0}-{1}', github.run_id, github.run_attempt) || 'ubuntu-latest' }}
     timeout-minutes: 10
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -906,7 +926,10 @@ jobs:
     # Tier c-experiment skips it.
     if: inputs.tier != 'c-experiment'
     needs: plan
-    runs-on: ubuntu-latest
+    # Runner chosen by inputs.runner (see its description): no secret, no
+    # id-token; prices the redacted plan from prices/aws/ and comments with
+    # the job's own GITHUB_TOKEN. Only runs-on changes, never the job id or name.
+    runs-on: ${{ inputs.runner == 'psd-linux' && github.event.repository.visibility != 'public' && format('codebuild-psd-ci-runner-small-{0}-{1}', github.run_id, github.run_attempt) || 'ubuntu-latest' }}
     timeout-minutes: 10
     permissions:
       contents: read
