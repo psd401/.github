@@ -4,11 +4,16 @@ on:
     types: [opened, synchronize, ready_for_review, reopened]
 jobs:
   claude-review:
+    # Reusables can't elevate past this grant, and the org default token is
+    # read-only. From the release after v1.24.10 the review comments with this
+    # job's GITHUB_TOKEN (pull-requests: write) instead of the Claude App
+    # token, and no longer needs id-token: write; drop it when the pin moves
+    # to that release (CIO security review, 2026-12-18).
     permissions:
       contents: read
-      pull-requests: read
+      pull-requests: write
       issues: read
-      id-token: write # caller must grant; org default token is read-only and reusables cannot elevate
+      id-token: write
     # Dependabot-triggered callers cannot grant id-token: write to the
     # reusable — startup_failure. Only a PR Dependabot opened, pushed last, in
     # this repo goes to the no-op below; testing actor alone let a fork PR
