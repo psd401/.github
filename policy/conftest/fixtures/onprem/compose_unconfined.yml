@@ -1,0 +1,15 @@
+# ABOUTME: conftest verify fixture for the onprem package: seccomp and AppArmor turned off.
+# ABOUTME: Fake services and images only.
+---
+compose_unconfined:
+  services:
+    seccomp:
+      image: ghcr.io/psd401/seccomp:1.0.0
+      restart: unless-stopped
+      security_opt:
+        - "seccomp:unconfined"
+    apparmor:
+      image: ghcr.io/psd401/apparmor:1.0.0
+      restart: unless-stopped
+      security_opt:
+        - "apparmor=unconfined"

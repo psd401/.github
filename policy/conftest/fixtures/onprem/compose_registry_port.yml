@@ -1,0 +1,17 @@
+# ABOUTME: conftest verify fixture for the onprem package: image references with a registry port.
+# ABOUTME: Fake services and images only.
+---
+compose_registry_port:
+  services:
+    untagged:
+      image: registry.example.internal:5000/app
+      restart: unless-stopped
+    tagged:
+      image: registry.example.internal:5000/app:1.2.3
+      restart: unless-stopped
+    digest:
+      image: registry.example.internal:5000/app@sha256:0000000000000000000000000000000000000000000000000000000000000000
+      restart: unless-stopped
+    latest:
+      image: registry.example.internal:5000/team/app:latest
+      restart: unless-stopped

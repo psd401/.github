@@ -13,9 +13,21 @@ has_published_ports(svc) if {
 	count(object.get(svc, "ports", [])) > 0
 }
 
+# pinned_tag: the tag is read from the last path component only, so a
+# registry port (`registry:5000/app`) is not mistaken for a tag. A digest
+# (`app@sha256:...`) pins the image exactly and passes.
 pinned_tag(image) if {
-	contains(image, ":")
-	not endswith(image, ":latest")
+	contains(image, "@sha256:")
+}
+
+pinned_tag(image) if {
+	not contains(image, "@")
+	path := split(image, "/")
+	last := path[count(path) - 1]
+	parts := split(last, ":")
+	count(parts) == 2
+	parts[1] != ""
+	parts[1] != "latest"
 }
 
 # depended_on_healthy: true when some other service's depends_on names this
@@ -132,4 +144,95 @@ deny contains msg if {
 	user := object.get(svc, "user", "")
 	not non_root_user(user)
 	msg := sprintf("service %q publishes ports but does not set a non-root numeric user (user: %q)", [name, user])
+}
+
+# Rules below: 15-onprem-platform.md rule 46 (container hardening) applied to
+# what a service may add back, on every service, published port or not. Each
+# is something that turns an app compromise into a host compromise: a
+# privileged container, the host's network/PID/IPC namespace, the Docker
+# socket (root on the host), an added capability, or seccomp/AppArmor turned
+# off. Each honors an active exceptions.yml entry scoped to the service name,
+# under its own standard string, so one waiver never covers another rule.
+
+deny contains msg if {
+	some name, svc in services
+	object.get(svc, "privileged", false) == true
+	not exception_active("15-onprem-platform.md#privileged", name)
+	msg := sprintf("service %q sets privileged: true; a privileged container is root on the host (15-onprem-platform.md rule 46)", [name])
+}
+
+host_namespace_keys := {"network_mode", "pid", "ipc"}
+
+deny contains msg if {
+	some name, svc in services
+	some key in host_namespace_keys
+	object.get(svc, key, "") == "host"
+	not exception_active("15-onprem-platform.md#host-namespaces", name)
+	msg := sprintf("service %q sets %s: host; containers never share the host's namespaces (15-onprem-platform.md rule 46)", [name, key])
+}
+
+# docker_socket_source: the socket itself (any path ending docker.sock, which
+# covers rootless /run/user/<uid>/docker.sock), or a directory that contains
+# /var/run/docker.sock or /run/docker.sock.
+socket_ancestors := {"", "/var", "/var/run", "/run"}
+
+docker_socket_source(src) if {
+	endswith(trim_right(src, "/"), "docker.sock")
+}
+
+docker_socket_source(src) if {
+	startswith(src, "/")
+	trim_right(src, "/") in socket_ancestors
+}
+
+# Short syntax "SOURCE:TARGET[:MODE]"; a single path is an anonymous volume.
+mount_source(v) := src if {
+	is_string(v)
+	parts := split(v, ":")
+	count(parts) >= 2
+	src := parts[0]
+}
+
+# Long syntax, which `docker compose config` always emits.
+mount_source(v) := v.source if {
+	is_object(v)
+	v.type == "bind"
+}
+
+deny contains msg if {
+	some name, svc in services
+	some v in object.get(svc, "volumes", [])
+	src := mount_source(v)
+	docker_socket_source(src)
+	not exception_active("15-onprem-platform.md#docker-socket", name)
+	msg := sprintf("service %q bind-mounts %q, which exposes the Docker socket (root on the host) (15-onprem-platform.md rule 46)", [name, src])
+}
+
+# NET_BIND_SERVICE only lets a non-root process bind a port below 1024. No
+# PSD template adds any capability (templates/onprem-app, 2026-12-18).
+allowed_cap_add := {"NET_BIND_SERVICE"}
+
+normalized_cap(c) := trim_prefix(upper(c), "CAP_")
+
+deny contains msg if {
+	some name, svc in services
+	some cap in object.get(svc, "cap_add", [])
+	not normalized_cap(cap) in allowed_cap_add
+	not exception_active("15-onprem-platform.md#cap-add", name)
+	msg := sprintf("service %q adds capability %q; only NET_BIND_SERVICE may be added back after cap_drop: [ALL] (15-onprem-platform.md rule 46)", [name, cap])
+}
+
+# Compose accepts both "seccomp:unconfined" and the docker CLI's
+# "seccomp=unconfined".
+unconfined_opt(opt) if {
+	o := replace(lower(replace(opt, " ", "")), "=", ":")
+	o in {"seccomp:unconfined", "apparmor:unconfined"}
+}
+
+deny contains msg if {
+	some name, svc in services
+	some opt in object.get(svc, "security_opt", [])
+	unconfined_opt(opt)
+	not exception_active("15-onprem-platform.md#security-profile", name)
+	msg := sprintf("service %q sets security_opt %q; seccomp and AppArmor stay on (15-onprem-platform.md rule 46)", [name, opt])
 }

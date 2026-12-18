@@ -1,0 +1,22 @@
+# ABOUTME: conftest verify fixture for the onprem package: cap_add outside and inside the allow-list.
+# ABOUTME: Fake services and images only.
+---
+compose_cap_add:
+  services:
+    sysadmin:
+      image: ghcr.io/psd401/sysadmin:1.0.0
+      restart: unless-stopped
+      cap_add:
+        - SYS_ADMIN
+    everything:
+      image: ghcr.io/psd401/everything:1.0.0
+      restart: unless-stopped
+      cap_add:
+        - ALL
+    proxy:
+      image: ghcr.io/psd401/proxy:1.0.0
+      restart: unless-stopped
+      cap_drop:
+        - ALL
+      cap_add:
+        - CAP_NET_BIND_SERVICE
