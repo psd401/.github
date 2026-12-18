@@ -111,3 +111,102 @@ test_wildcard_published_port_denied if {
 test_long_form_bound_port_has_no_denials if {
 	count(deny) == 0 with input as data.compose_long_form_bound
 }
+
+# Pinned tags (15-onprem-platform.md rule 47): the tag is read from the last
+# path component, so a registry port is not a tag.
+test_registry_port_without_tag_denied if {
+	some msg in deny with input as data.compose_registry_port
+	contains(msg, "\"untagged\"")
+}
+
+test_registry_port_latest_denied if {
+	some msg in deny with input as data.compose_registry_port
+	contains(msg, "\"latest\"")
+}
+
+test_registry_port_with_tag_or_digest_passes if {
+	denials := deny with input as data.compose_registry_port
+	every msg in denials {
+		not contains(msg, "\"tagged\"")
+		not contains(msg, "\"digest\"")
+	}
+}
+
+# Hardening add-backs (15-onprem-platform.md rule 46), on every service.
+test_privileged_denied if {
+	some msg in deny with input as data.compose_privileged
+	contains(msg, "privileged: true")
+}
+
+test_privileged_with_exception_passes if {
+	count(deny) == 0 with input as data.compose_privileged
+		with data.exceptions as [{
+			"id": "agent-privileged", "standard": "15-onprem-platform.md#privileged",
+			"scope": "agent", "status": "active", "expires": "none",
+		}]
+}
+
+test_privileged_exception_for_other_rule_still_denied if {
+	some msg in deny with input as data.compose_privileged
+		with data.exceptions as [{
+			"id": "agent-socket", "standard": "15-onprem-platform.md#docker-socket",
+			"scope": "agent", "status": "active", "expires": "none",
+		}]
+	contains(msg, "privileged: true")
+}
+
+test_host_namespaces_denied if {
+	denials := deny with input as data.compose_host_namespaces
+	some m1 in denials
+	contains(m1, "network_mode: host")
+	some m2 in denials
+	contains(m2, "pid: host")
+	some m3 in denials
+	contains(m3, "ipc: host")
+	every msg in denials {
+		not contains(msg, "\"sidecar\"")
+	}
+}
+
+test_docker_socket_denied_short_long_and_parent_dir if {
+	denials := deny with input as data.compose_docker_socket
+	some m1 in denials
+	contains(m1, "\"short\"")
+	some m2 in denials
+	contains(m2, "\"long\"")
+	some m3 in denials
+	contains(m3, "\"rundir\"")
+	every msg in denials {
+		not contains(msg, "\"fine\"")
+	}
+}
+
+test_docker_socket_with_exception_passes if {
+	denials := deny with input as data.compose_docker_socket
+		with data.exceptions as [{
+			"id": "long-socket", "standard": "15-onprem-platform.md#docker-socket",
+			"scope": "long", "status": "active", "expires": "none",
+		}]
+	every msg in denials {
+		not contains(msg, "\"long\"")
+	}
+}
+
+test_cap_add_denied_outside_allow_list if {
+	denials := deny with input as data.compose_cap_add
+	some m1 in denials
+	contains(m1, "SYS_ADMIN")
+	some m2 in denials
+	contains(m2, "\"everything\"")
+	every msg in denials {
+		not contains(msg, "\"proxy\"")
+	}
+}
+
+test_unconfined_security_opt_denied if {
+	denials := deny with input as data.compose_unconfined
+	some m1 in denials
+	contains(m1, "seccomp:unconfined")
+	some m2 in denials
+	contains(m2, "apparmor=unconfined")
+}

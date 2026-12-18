@@ -1,0 +1,33 @@
+# ABOUTME: conftest verify fixture for the onprem package: Docker socket bind mounts, short and long syntax.
+# ABOUTME: Fake services and images only.
+---
+compose_docker_socket:
+  services:
+    short:
+      image: ghcr.io/psd401/short:1.0.0
+      restart: unless-stopped
+      volumes:
+        - /var/run/docker.sock:/var/run/docker.sock:ro
+    long:
+      image: ghcr.io/psd401/long:1.0.0
+      restart: unless-stopped
+      volumes:
+        - type: bind
+          source: /run/docker.sock
+          target: /var/run/docker.sock
+          read_only: true
+    rundir:
+      image: ghcr.io/psd401/rundir:1.0.0
+      restart: unless-stopped
+      volumes:
+        - /var/run/:/host-run
+    fine:
+      image: ghcr.io/psd401/fine:1.0.0
+      restart: unless-stopped
+      volumes:
+        - app-data:/data
+        - ./compose/init:/init:ro
+        - /srv/cache
+        - type: volume
+          source: db-data
+          target: /var/lib/data

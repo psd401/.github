@@ -172,7 +172,7 @@ which share the fixture file with its deliberately expired entry, stay green.
 | aws | `ses_managed_send_policies.rego` | data only: the AWS managed policy ARNs that allow SES send on every resource, which `ses_send.rego` denies attaching (17-email-sending.md rule 9) |
 | gcp | `sa_keys.rego` | no `google_service_account_key` resources |
 | gcp | `deletion_policy.rego` | `deletion_policy = "PREVENT"` on `google_project`; `deletion_protection = true` on `google_sql_database_instance` |
-| onprem | `compose.rego` | pinned image tags (no `:latest`), `restart: unless-stopped` (one-shot carve-out below), container hardening (`cap_drop: [ALL]`, `no-new-privileges:true`, `read_only: true`, non-root numeric UID) on any service with published ports |
+| onprem | `compose.rego` | pinned image tags (no `:latest`, no untagged image; a registry port such as `registry:5000/app` is not a tag; a digest passes), `restart: unless-stopped` (one-shot carve-out below), container hardening (`cap_drop: [ALL]`, `no-new-privileges:true`, `read_only: true`, non-root numeric UID) on any service with published ports; on every service, no `privileged: true`, no `network_mode`/`pid`/`ipc: host`, no bind mount of the Docker socket or a directory holding it, no `cap_add` but `NET_BIND_SERVICE`, no `seccomp`/`apparmor` `unconfined` (15-onprem-platform.md rules 46 and 47; each of these five waivable by an exceptions.yml entry scoped to the service, standard `15-onprem-platform.md#privileged`, `#host-namespaces`, `#docker-socket`, `#cap-add` or `#security-profile`) |
 
 `tags.rego` reads the tag keys from the aws provider's `default_tags` in
 `configuration.provider_config` when the plan exposes them there (a

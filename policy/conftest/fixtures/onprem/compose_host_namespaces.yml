@@ -1,0 +1,21 @@
+# ABOUTME: conftest verify fixture for the onprem package: host network, PID and IPC namespaces.
+# ABOUTME: Fake services and images only.
+---
+compose_host_namespaces:
+  services:
+    net:
+      image: ghcr.io/psd401/net:1.0.0
+      restart: unless-stopped
+      network_mode: host
+    pidns:
+      image: ghcr.io/psd401/pidns:1.0.0
+      restart: unless-stopped
+      pid: host
+    ipcns:
+      image: ghcr.io/psd401/ipcns:1.0.0
+      restart: unless-stopped
+      ipc: host
+    sidecar:
+      image: ghcr.io/psd401/sidecar:1.0.0
+      restart: unless-stopped
+      network_mode: "service:net"
