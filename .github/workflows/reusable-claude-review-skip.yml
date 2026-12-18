@@ -11,6 +11,15 @@
 # would be unmergeable. This workflow needs no permissions, secrets or
 # actions; its job name plus the caller job's name produce the required
 # context.
+#
+# It passes only on Dependabot's own pull request: Dependabot opened it,
+# Dependabot pushed last, and the branch is in this repository, the test the
+# caller template's `if:` makes. Before this check it passed for any caller,
+# so a pull request that changed the caller's `if:` reported a passing
+# `claude-review` with no review (security review, CIO decision 2026-12-18).
+# The required-checks guard (required-checks-guard.yml) reads the marker
+# below to tell a pin that carries this check from an older one.
+# psd-required-checks-guard: dependabot-only
 name: Reusable Claude Review (Dependabot skip)
 
 on:
@@ -24,5 +33,19 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 2
     steps:
+      - name: Require Dependabot's own pull request
+        env:
+          PR_AUTHOR: ${{ github.event.pull_request.user.login }}
+          ACTOR: ${{ github.actor }}
+          HEAD_REPO: ${{ github.event.pull_request.head.repo.full_name }}
+          REPO: ${{ github.repository }}
+        run: |
+          if [ "$PR_AUTHOR" = "dependabot[bot]" ] && [ "$ACTOR" = "dependabot[bot]" ] \
+            && [ -n "$REPO" ] && [ "$HEAD_REPO" = "$REPO" ]; then
+            echo "Dependabot's own pull request in $REPO"
+            exit 0
+          fi
+          echo "::error::The Claude review is skipped only on a pull request Dependabot opened and pushed last, in this repository. Call reusable-claude-review.yml for this one (standards/03-code-review.md)."
+          exit 1
       - name: Record the skip
         run: echo "Dependabot PR; Claude review skipped (standards/03-code-review.md)." >> "$GITHUB_STEP_SUMMARY"

@@ -3,6 +3,10 @@
 Click **Details** next to the failing check. The log tells you which step failed.
 Then find that check in the following sections.
 
+## required-checks-guard
+
+The org rulesets run this check from PSD401/.github on every pull request. It fails when one of your workflows could report `psd-ci`, `security-scan` or `claude-review` some other way than the org reusable. The log names the file and job. Usual fixes: give the job the caller template's name, `uses:` and `if:` back; pin the reusable to a release SHA; drop `allow-no-tests`, `run_gitleaks: false` or a literal `upstream-results`; remove `checks: write`, `statuses: write` or `write-all`.
+
 ## psd-ci: build, lint, and tests
 
 This check is the main gate. It detects your project type from the lockfile and runs
