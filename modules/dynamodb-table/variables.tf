@@ -20,7 +20,7 @@ variable "range_key" {
 }
 
 variable "attributes" {
-  description = "The table's key attributes, name -> S, N or B: the hash key, the range key and each global secondary index's keys, nothing else, since an attribute no key uses gives a plan that never settles."
+  description = "The table's key attributes, name -> S, N or B: the hash key, the range key and each global secondary index's keys, nothing else: DynamoDB rejects an attribute no key uses."
   type        = map(string)
 
   validation {
