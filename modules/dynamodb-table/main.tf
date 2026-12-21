@@ -16,7 +16,7 @@ resource "aws_dynamodb_table" "this" {
   }
 
   # Each index's keys go in key_schema blocks; the provider marks the index's hash_key and range_key
-  # arguments deprecated in favor of key_schema (hashicorp/aws dynamodb_table docs, 6.73.0).
+  # arguments deprecated in favor of key_schema (hashicorp/aws dynamodb_table docs, 6.68.0).
   dynamic "global_secondary_index" {
     for_each = var.global_secondary_indexes
     content {
