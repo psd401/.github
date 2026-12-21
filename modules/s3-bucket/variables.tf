@@ -31,6 +31,17 @@ variable "noncurrent_version_days" {
   }
 }
 
+variable "current_version_days" {
+  description = "Days after creation a current object version expires; null (the default) keeps objects until deleted. On this versioned bucket an expired object becomes a noncurrent version behind a delete marker, removed after noncurrent_version_days."
+  type        = number
+  default     = null
+
+  validation {
+    condition     = var.current_version_days == null || try(var.current_version_days >= 1, false)
+    error_message = "current_version_days is null or at least 1."
+  }
+}
+
 variable "policy_statements" {
   description = "More bucket policy statements, after the module's TLS-only deny."
   type        = list(any)

@@ -90,3 +90,30 @@ run "backup_value_not_listed" {
   }
   expect_failures = [var.tags]
 }
+
+run "no_current_version_expiry_by_default" {
+  command = apply
+  assert {
+    condition     = length(aws_s3_bucket_lifecycle_configuration.this.rule[0].expiration) == 0
+    error_message = "objects are kept until deleted unless current_version_days is set"
+  }
+}
+
+run "current_version_days" {
+  command = apply
+  variables {
+    current_version_days = 14
+  }
+  assert {
+    condition     = aws_s3_bucket_lifecycle_configuration.this.rule[0].expiration[0].days == 14 && aws_s3_bucket_lifecycle_configuration.this.rule[0].noncurrent_version_expiration[0].noncurrent_days == 30 && aws_s3_bucket_lifecycle_configuration.this.rule[0].abort_incomplete_multipart_upload[0].days_after_initiation == 7
+    error_message = "current versions expire after current_version_days, next to the noncurrent and multipart rules"
+  }
+}
+
+run "current_version_days_below_one" {
+  command = plan
+  variables {
+    current_version_days = 0
+  }
+  expect_failures = [var.current_version_days]
+}
