@@ -58,7 +58,8 @@ module "worker" {
   group outside that prefix needs `log_group_prefixes`, or its logs can't be written.
 - `dynamodb-table` makes global secondary indexes from `global_secondary_indexes` (each key also
   goes in `attributes`), not local ones. It needs aws provider 6.37.0 or later, the first release
-  with every fix for index `key_schema` blocks.
+  with the index `key_schema` fixes it relies on (a dynamic-block panic, a single-range-key diff,
+  and a removal that deleted every index).
 - The key, the table and the bucket carry `lifecycle { prevent_destroy = true }` in every
   environment (standards/08 "prevent_destroy"): a lifecycle block can't read an input, so dev gets
   it too. A plan that destroys or replaces one fails. To tear one down on purpose, dev included,

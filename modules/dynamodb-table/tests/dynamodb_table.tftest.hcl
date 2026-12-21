@@ -188,3 +188,38 @@ run "duplicate_index_names" {
   }
   expect_failures = [var.global_secondary_indexes]
 }
+
+run "empty_attributes_without_include" {
+  command = plan
+  variables {
+    attributes               = { pk = "S", x = "S" }
+    global_secondary_indexes = [{ name = "by-x", hash_key = "x", projection_type = "ALL", non_key_attributes = [] }]
+  }
+  expect_failures = [var.global_secondary_indexes]
+}
+
+run "destiny_five_indexes" {
+  command = apply
+  variables {
+    hash_key = "serial"
+    attributes = {
+      serial = "S", pending = "S", locked_at = "S", pin_held = "S", lock_wanted = "S", prestage_open = "S", ipad_lost = "S"
+    }
+    global_secondary_indexes = [
+      { name = "pending-locks", hash_key = "pending", range_key = "locked_at", projection_type = "INCLUDE", non_key_attributes = ["command_id"] },
+      { name = "pin-held", hash_key = "pin_held", projection_type = "INCLUDE", non_key_attributes = ["lock_state", "destiny_status", "cleared_at", "updated_at", "locked_at", "lock_wanted", "waiting_since", "computer_id", "asset_tag_mismatch_at", "rechecked_check_in", "long_wait_reported_at"] },
+      { name = "lock-wanted", hash_key = "lock_wanted", projection_type = "INCLUDE", non_key_attributes = ["destiny_status", "lock_item_id"] },
+      { name = "prestage-open", hash_key = "prestage_open", projection_type = "INCLUDE", non_key_attributes = ["destiny_status", "prestage_kind", "prestage_home", "prestage_home_name"] },
+      { name = "ipad-lost", hash_key = "ipad_lost", projection_type = "INCLUDE", non_key_attributes = ["destiny_status", "destiny_status_now", "lost_since", "updated_at", "relocked_at"] },
+    ]
+  }
+  assert {
+    condition     = length(aws_dynamodb_table.this.global_secondary_index) == 5 && alltrue([for g in aws_dynamodb_table.this.global_secondary_index : g.projection_type == "INCLUDE"])
+    error_message = "the psd-destiny-device-lock table's five INCLUDE indexes"
+  }
+  assert {
+    condition = anytrue([for g in aws_dynamodb_table.this.global_secondary_index :
+    g.name == "pin-held" && length(g.non_key_attributes) == 11])
+    error_message = "pin-held projects its eleven attributes"
+  }
+}

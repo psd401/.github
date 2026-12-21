@@ -53,7 +53,7 @@ variable "global_secondary_indexes" {
   }
 
   validation {
-    condition     = alltrue([for g in var.global_secondary_indexes : (g.projection_type == "INCLUDE") == (length(coalesce(g.non_key_attributes, [])) > 0)])
+    condition     = alltrue([for g in var.global_secondary_indexes : g.projection_type == "INCLUDE" ? length(coalesce(g.non_key_attributes, [])) > 0 : g.non_key_attributes == null])
     error_message = "non_key_attributes is set with INCLUDE, and only with INCLUDE."
   }
 
