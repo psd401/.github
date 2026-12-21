@@ -20,7 +20,7 @@ variable "range_key" {
 }
 
 variable "attributes" {
-  description = "The table's key attributes, name -> S, N or B: the hash key, the range key and each global secondary index's keys, nothing else: the provider docs say an attribute no key uses causes an infinite plan loop."
+  description = "The table's key attributes, name -> S, N or B: the hash key, the range key and each global secondary index's keys, nothing else. The provider docs say an attribute no key uses causes an infinite plan loop."
   type        = map(string)
 
   validation {
