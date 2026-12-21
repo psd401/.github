@@ -5,22 +5,20 @@ on:
 jobs:
   claude-review:
     # Reusables can't elevate past this grant, and the org default token is
-    # read-only. From the release after v1.24.10 the review comments with this
-    # job's GITHUB_TOKEN (pull-requests: write) instead of the Claude App
-    # token, and no longer needs id-token: write; drop it when the pin moves
-    # to that release (CIO security review, 2026-12-18).
+    # read-only. The review comments with this job's GITHUB_TOKEN
+    # (pull-requests: write) and needs no id-token: write (CIO security
+    # review, 2026-12-18; released in v1.27.0).
     permissions:
       contents: read
       pull-requests: write
       issues: read
-      id-token: write
-    # Dependabot-triggered callers cannot grant id-token: write to the
-    # reusable — startup_failure. Only a PR Dependabot opened, pushed last, in
-    # this repo goes to the no-op below; testing actor alone let a fork PR
-    # that Dependabot pushed to pass unreviewed. Anything else fails in the
+    # Dependabot PRs aren't reviewed: they can't read the BEDROCK_API_KEY
+    # Actions secret. Only a PR Dependabot opened, pushed last, in this repo
+    # goes to the no-op below; testing actor alone let a fork PR that
+    # Dependabot pushed to pass unreviewed. Anything else fails in the
     # reusable rather than skipping.
     if: ${{ !(github.event.pull_request.user.login == 'dependabot[bot]' && github.actor == 'dependabot[bot]' && github.event.pull_request.head.repo.full_name == github.repository) }}
-    uses: PSD401/.github/.github/workflows/reusable-claude-review.yml@a7e71db66953727f846779c5522f0a1bddccfef6 # v1.24.10
+    uses: PSD401/.github/.github/workflows/reusable-claude-review.yml@f23bdcb407c34f2ff0a76f7358b97104f7137046 # v1.28.1
     secrets:
       BEDROCK_API_KEY: ${{ secrets.BEDROCK_API_KEY }}
   # Dependabot PRs aren't reviewed, but production repos require a
@@ -31,4 +29,4 @@ jobs:
     name: claude-review
     permissions: {}
     if: github.event.pull_request.user.login == 'dependabot[bot]' && github.actor == 'dependabot[bot]' && github.event.pull_request.head.repo.full_name == github.repository
-    uses: PSD401/.github/.github/workflows/reusable-claude-review-skip.yml@a7e71db66953727f846779c5522f0a1bddccfef6 # v1.24.10
+    uses: PSD401/.github/.github/workflows/reusable-claude-review-skip.yml@f23bdcb407c34f2ff0a76f7358b97104f7137046 # v1.28.1
