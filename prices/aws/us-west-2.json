@@ -4499,9 +4499,9 @@
    "version": "20261210175428"
   },
   "AmazonCloudWatch": {
-   "publication_date": "2026-12-11T17:45:47Z",
+   "publication_date": "2026-12-17T17:17:58Z",
    "url": "https://pricing.us-east-1.amazonaws.com/offers/v1.0/aws/AmazonCloudWatch/current/us-west-2/index.csv",
-   "version": "20261211174547"
+   "version": "20261217171758"
   },
   "AmazonDynamoDB": {
    "publication_date": "2026-12-10T17:54:51Z",
@@ -4509,14 +4509,14 @@
    "version": "20261210175451"
   },
   "AmazonEC2": {
-   "publication_date": "2026-12-11T17:48:25Z",
+   "publication_date": "2026-12-19T00:55:51Z",
    "url": "https://pricing.us-east-1.amazonaws.com/offers/v1.0/aws/AmazonEC2/current/us-west-2/index.csv",
-   "version": "20261211174825"
+   "version": "20261219005551"
   },
   "AmazonRDS": {
-   "publication_date": "2026-12-14T10:49:56Z",
+   "publication_date": "2026-12-18T17:57:24Z",
    "url": "https://pricing.us-east-1.amazonaws.com/offers/v1.0/aws/AmazonRDS/current/us-west-2/index.csv",
-   "version": "20261214104956"
+   "version": "20261218175724"
   },
   "AmazonRoute53": {
    "publication_date": "2026-12-10T17:55:29Z",
@@ -4524,9 +4524,9 @@
    "version": "20261210175529"
   },
   "AmazonVPC": {
-   "publication_date": "2026-12-10T17:55:46Z",
+   "publication_date": "2026-12-14T17:14:13Z",
    "url": "https://pricing.us-east-1.amazonaws.com/offers/v1.0/aws/AmazonVPC/current/us-west-2/index.csv",
-   "version": "20261210175546"
+   "version": "20261214171413"
   },
   "awskms": {
    "publication_date": "2026-12-10T17:55:52Z",
