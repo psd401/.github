@@ -123,6 +123,43 @@ test_s3_lifecycle_missing_denied if {
 	contains(msg, "noncurrent_version_expiration")
 }
 
+s3_retention_entry(scope, status, expires) := {
+	"id": "records-retention",
+	"standard": "12-cloud-cost.md#s3-lifecycle",
+	"rule": "noncurrent-version expiration",
+	"reason": "kept by the records retention schedule",
+	"scope": scope,
+	"approved_by": "test",
+	"status": status,
+	"expires": expires,
+}
+
+s3_noncurrent_denials(exceptions) := {msg |
+	some msg in deny with input as data.plan_s3_lifecycle_missing
+		with data.exceptions as exceptions
+	contains(msg, "noncurrent_version_expiration")
+}
+
+test_s3_lifecycle_missing_waived_by_active_exception if {
+	count(s3_noncurrent_denials([s3_retention_entry("aws_s3_bucket_versioning.artifacts", "active", "none")])) == 0
+}
+
+test_s3_lifecycle_missing_waived_by_prefix_scope if {
+	count(s3_noncurrent_denials([s3_retention_entry("aws_s3_bucket_versioning.", "active", "none")])) == 0
+}
+
+test_s3_lifecycle_missing_not_waived_for_other_address if {
+	count(s3_noncurrent_denials([s3_retention_entry("aws_s3_bucket_versioning.logs", "active", "none")])) == 1
+}
+
+test_s3_lifecycle_missing_not_waived_by_expired_exception if {
+	count(s3_noncurrent_denials([s3_retention_entry("aws_s3_bucket_versioning.artifacts", "active", "2020-01-01")])) == 1
+}
+
+test_s3_lifecycle_missing_not_waived_by_inactive_exception if {
+	count(s3_noncurrent_denials([s3_retention_entry("aws_s3_bucket_versioning.artifacts", "expired", "none")])) == 1
+}
+
 test_log_retention_missing_denied if {
 	some msg in deny with input as data.plan_log_retention_missing
 	contains(msg, "retention_in_days")

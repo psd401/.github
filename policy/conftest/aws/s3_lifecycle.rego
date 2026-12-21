@@ -3,14 +3,10 @@
 package aws
 
 # 12-cloud-cost.md rule 6: every versioned S3 bucket has a noncurrent-version
-# expiration rule, via a matching aws_s3_bucket_lifecycle_configuration.
-
-versioned_buckets := {bucket_ref |
-	some rc in input.resource_changes
-	rc.type == "aws_s3_bucket_versioning"
-	rc.change.after.versioning_configuration[_].status == "Enabled"
-	bucket_ref := rc.change.after.bucket
-}
+# expiration rule, via a matching aws_s3_bucket_lifecycle_configuration. A
+# bucket exempt for records retention (RCW 40.14, say) is waived by an active
+# exceptions.yml entry whose standard is "12-cloud-cost.md#s3-lifecycle" and
+# whose scope is the aws_s3_bucket_versioning address (or a prefix of it).
 
 lifecycle_configs_with_expiration := {bucket_ref |
 	some rc in input.resource_changes
@@ -21,8 +17,12 @@ lifecycle_configs_with_expiration := {bucket_ref |
 }
 
 deny contains msg if {
-	some bucket in versioned_buckets
+	some rc in input.resource_changes
+	rc.type == "aws_s3_bucket_versioning"
+	rc.change.after.versioning_configuration[_].status == "Enabled"
+	bucket := rc.change.after.bucket
 	not bucket in lifecycle_configs_with_expiration
+	not exception_active("12-cloud-cost.md#s3-lifecycle", rc.address)
 	msg := sprintf("S3 bucket %q is versioned but has no aws_s3_bucket_lifecycle_configuration with noncurrent_version_expiration (acknowledged-suppression buckets need an active exceptions.yml entry)", [bucket])
 }
 

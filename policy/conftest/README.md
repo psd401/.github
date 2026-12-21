@@ -156,7 +156,7 @@ which share the fixture file with its deliberately expired entry, stay green.
 | aws | `iam.rego` | no `aws_iam_user`, no long-lived access keys (08-iac.md) |
 | aws | `stateful.rego` | delete/replace of a stateful resource needs an active exception (08-iac.md) |
 | aws | `nat.rego` | NAT count, gateway endpoints (12-cloud-cost.md #8) |
-| aws | `s3_lifecycle.rego` | noncurrent-version expiration + abort-incomplete-multipart on versioned buckets (12-cloud-cost.md #6) |
+| aws | `s3_lifecycle.rego` | noncurrent-version expiration + abort-incomplete-multipart on versioned buckets (12-cloud-cost.md #6); both waived by an active exceptions.yml entry with standard `12-cloud-cost.md#s3-lifecycle` scoped to the versioning or lifecycle address |
 | aws | `log_retention.rego` | explicit, finite log group retention (12-cloud-cost.md #5) |
 | aws | `lambda_log_pairing.rego` | every Lambda has its own declared log group (12-cloud-cost.md #5) |
 | aws | `arm64.rego` | ARM64 by default for Lambda/ECS (12-cloud-cost.md #9) |
