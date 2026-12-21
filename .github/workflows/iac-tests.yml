@@ -95,7 +95,8 @@ jobs:
         run: terraform test
 
   # The app modules (standards/08 "Module library"): offline terraform test against a mocked aws
-  # provider, one module after another, each with its committed lock file (aws 6.68.0).
+  # provider, one module after another, each with its committed lock file (aws 6.68.0; dynamodb-table
+  # 6.75.0, since its index key_schema blocks need 6.37 or later).
   app-modules-test:
     runs-on: ubuntu-latest
     timeout-minutes: 10
