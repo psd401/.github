@@ -411,10 +411,16 @@ CALLER = ".github/workflows/claude-review.yml"
 GUARD_EXPR = {
     "${{ github.token }}": "token",
     "${{ github.event.pull_request.number }}": "7",
+    "${{ github.event.pull_request.user.login }}": "someone",
+    "${{ github.event.pull_request.head.ref }}": "a-branch",
+    "${{ github.event.pull_request.head.repo.full_name }}": "psd401/some-repo",
+    "${{ github.event.pull_request.base.ref }}": "main",
 }
+PROMOTION = {"PR_AUTHOR": "psd-automation[bot]", "HEAD_REF": "develop",
+             "HEAD_REPO": "psd401/some-repo", "BASE_REF": "main"}
 
 
-def run_guard(tmp_path, files, workflow_ref=f"psd401/some-repo/{CALLER}@refs/pull/7/merge"):
+def run_guard(tmp_path, files, workflow_ref=f"psd401/some-repo/{CALLER}@refs/pull/7/merge", pr=None):
     """Run the guard step with a stub gh that answers the PR-files call with
     files, one name per line, as the step's --jq would print them."""
     s = step_named(GUARD)
@@ -436,6 +442,8 @@ def run_guard(tmp_path, files, workflow_ref=f"psd401/some-repo/{CALLER}@refs/pul
     for var, expr in (s.get("env") or {}).items():
         assert expr in GUARD_EXPR, f"env {var} uses {expr}, which these tests don't model"
         env[var] = GUARD_EXPR[expr]
+    assert set(pr or {}) <= set(env), "the guard no longer reads a value this test sets"
+    env.update(pr or {})
     proc = subprocess.run(["bash", "-e", str(script)], env=env, cwd=tmp_path,
                           capture_output=True, text=True, timeout=30)
     return (proc.returncode, proc.stdout, proc.stderr,
@@ -467,6 +475,28 @@ def test_caller_plus_any_other_files_fails_and_counts_them(tmp_path, others):
     code, out, _, _, _ = run_guard(tmp_path, [CALLER, *others])
     assert code == 1
     assert f"{len(others)} other file(s)" in out
+
+
+def test_a_promotion_may_carry_the_caller_with_other_files(tmp_path):
+    code, out, _, summary, _ = run_guard(tmp_path, [CALLER, "src/app.py"], pr=PROMOTION)
+    assert code == 0
+    assert "::error::" not in out and "Promotion" in out
+    assert summary == ""   # nothing says the PR went unreviewed: the review runs
+
+
+@pytest.mark.parametrize("change", [
+    {"PR_AUTHOR": "someone"},
+    {"PR_AUTHOR": "psd-automation"},
+    {"PR_AUTHOR": "dependabot[bot]"},
+    {"HEAD_REF": "develop-2"},
+    {"BASE_REF": "develop"},
+    {"HEAD_REPO": "someone/some-repo"},
+    {"HEAD_REPO": ""},
+])
+def test_anything_short_of_a_promotion_keeps_the_split_rule(tmp_path, change):
+    code, out, _, _, _ = run_guard(tmp_path, [CALLER, "src/app.py"], pr={**PROMOTION, **change})
+    assert code == 1
+    assert "1 other file(s)" in out
 
 
 def test_caller_alone_passes_and_says_it_was_not_reviewed(tmp_path):

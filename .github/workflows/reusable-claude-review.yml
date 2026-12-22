@@ -103,11 +103,23 @@ jobs:
       # Anthropic for an App token, so that refusal no longer happens; this
       # guard stays until Kris decides whether a PR that changes its own
       # review caller should still be split out.
+      # A promotion is exempt (CIO, 2026-12-22): the psd-automation app's
+      # develop -> main PR in this repository carries a whole day's merged
+      # work and can't be split. It goes on to the review below.
       - name: Refuse a PR that changes the review workflow along with other files
         env:
           GH_TOKEN: ${{ github.token }}
           PR: ${{ github.event.pull_request.number }}
+          PR_AUTHOR: ${{ github.event.pull_request.user.login }}
+          HEAD_REF: ${{ github.event.pull_request.head.ref }}
+          HEAD_REPO: ${{ github.event.pull_request.head.repo.full_name }}
+          BASE_REF: ${{ github.event.pull_request.base.ref }}
         run: |
+          if [ "$PR_AUTHOR" = "psd-automation[bot]" ] && [ "$HEAD_REF" = "develop" ] \
+            && [ "$BASE_REF" = "main" ] && [ "$HEAD_REPO" = "$GITHUB_REPOSITORY" ]; then
+            echo "Promotion of develop to main by psd-automation; the split rule does not apply."
+            exit 0
+          fi
           caller=${GITHUB_WORKFLOW_REF#*/*/}
           caller=${caller%%@*}
           case "$caller" in
