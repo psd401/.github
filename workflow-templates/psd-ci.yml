@@ -19,7 +19,7 @@ jobs:
   #       upstream-results: ${{ join(needs.*.result, ' ') }}
   #       gate: "off"         # or auto to also run the standard gate
   psd-ci:
-    uses: PSD401/.github/.github/workflows/reusable-psd-ci.yml@14d46ef43399ef830736715bb7f8b0d7bf737006 # v1.29.1
+    uses: PSD401/.github/.github/workflows/reusable-psd-ci.yml@a594985ffcf81b44a05981798ae692aef4a1de0a # v1.29.2
     # No secrets: the reusable reads none, and `secrets: inherit` would hand it
     # every org and repo secret (psd-dev-standards standards/03, standards/06 §3).
     with:
