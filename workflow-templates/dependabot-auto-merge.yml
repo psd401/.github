@@ -12,7 +12,7 @@ jobs:
     permissions:
       contents: write
       pull-requests: write
-    uses: PSD401/.github/.github/workflows/reusable-dependabot-auto-merge.yml@f23bdcb407c34f2ff0a76f7358b97104f7137046 # v1.28.1
+    uses: PSD401/.github/.github/workflows/reusable-dependabot-auto-merge.yml@6ef9719baed9b9c7c46bc4009864ba681dd53d42 # v1.28.2
     with:
       merge_method: squash
       psd_reusable_pins: true
