@@ -385,6 +385,13 @@ def test_unlisted_commands_stay_denied():
     assert "settings" not in review_step()["with"]
 
 
+def test_only_named_bots_start_a_review():
+    # The action refuses a PR a bot opened unless the bot is listed. "*" would
+    # let any app's PR start a review.
+    bots = review_step()["with"]["allowed_bots"].split(",")
+    assert bots == ["dependabot", "psd-automation"]
+
+
 def test_prompt_names_only_this_pr():
     prompt = review_step()["with"]["prompt"]
     assert f"Review pull request #{PR_NUMBER}" in prompt
