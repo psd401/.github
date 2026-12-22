@@ -676,7 +676,7 @@ class Scanner:
     def locator(self, line: str) -> bool:
         """True when the line holds a secret:// locator that names an item and matches none of rule 26's forms."""
         for m in LOCATOR.finditer(line):
-            token = m.group(0).rstrip(".:")
+            token = m.group(0).rstrip(".:?!")
             if line[:m.start()].endswith("^") or LOCATOR_PATTERN.search(token):
                 continue                            # a regular expression for the form, not a locator
             if not LOCATOR_PROSE.search(token) and not any(f.fullmatch(token) for f in LOCATOR_FORMS):
