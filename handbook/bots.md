@@ -27,6 +27,10 @@ a few PRs instead of twenty.
 severity. It's advisory only — a human always makes the merge decision. For more
 information, see [Fix a failing PR check](ci-checks.md).
 
+When it finds a restricted value, such as an internal address, an account name or
+anything under `docs/restricted/`, the comment gives the kind of value and the file
+and line, and never the value itself. Open the line to see what it means.
+
 ## OpenWiki: self-maintaining docs
 
 **What it does:** some repos have an `openwiki/` folder of generated documentation.
