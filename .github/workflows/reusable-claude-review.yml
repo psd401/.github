@@ -174,7 +174,12 @@ jobs:
           # (action.yml, src/github/token.ts setupGitHubToken at the pinned
           # SHA). It expires with the job and reaches only this repository.
           github_token: ${{ github.token }}
-          allowed_bots: "dependabot"
+          # psd-automation is the org's own GitHub App. It opens cte-budget's
+          # nightly develop -> main promotion, which needs a real review: the
+          # skip workflow passes only Dependabot's own PRs. Reviewing it was
+          # approved by the CIO, 2026-12-22. List each bot by name: "*" would
+          # accept any app.
+          allowed_bots: "dependabot,psd-automation"
           prompt: |
             Review pull request #${{ github.event.pull_request.number }} in
             this repository per PSD engineering standards. Review only this
