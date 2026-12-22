@@ -154,6 +154,8 @@ jobs:
         id: gate
         env:
           BEDROCK_KEY: ${{ secrets.BEDROCK_API_KEY }}
+          # Only whether it is set: the key itself stays out of this step.
+          APP_KEY_SET: ${{ secrets.PSD_AUTOMATION_APP_PRIVATE_KEY != '' }}
           GH_TOKEN: ${{ github.token }}
           EVENT: ${{ github.event_name }}
           BEFORE: ${{ github.event.before }}
@@ -170,6 +172,18 @@ jobs:
               exit 1
             fi
             echo "BEDROCK_API_KEY not configured — skipping OpenWiki update."
+            echo "configured=false" >> "$GITHUB_OUTPUT"
+            exit 0
+          fi
+          # The org secret is being narrowed to the central runner's repo
+          # (psd-dev-standards plans/central-openwiki.md). A per-repo caller
+          # then gets an empty key and stops here, with no caller edit.
+          if [ "$APP_KEY_SET" != true ]; then
+            if [ -n "$ENVIRONMENT" ]; then
+              echo "::error::PSD_AUTOMATION_APP_PRIVATE_KEY is empty in environment '$ENVIRONMENT': add it as an environment secret, pass it by name, and run from a branch the environment allows."
+              exit 1
+            fi
+            echo "PSD_AUTOMATION_APP_PRIVATE_KEY not available to this repo — skipping; the central runner documents it." | tee -a "$GITHUB_STEP_SUMMARY"
             echo "configured=false" >> "$GITHUB_OUTPUT"
             exit 0
           fi
@@ -449,17 +463,19 @@ jobs:
           # The PR is in the target repo, which is not the calling repo when
           # `repository` is set (the central runner).
           REPO: ${{ inputs.repository || github.repository }}
-        # Merge now if GitHub allows it. In repos with required status checks
-        # the checks haven't run yet, so GitHub refuses (reported by Mason
-        # Pratz on classlink-mcp #18, 2026-10-08); then queue an auto-merge,
-        # which needs the repo setting "Allow auto-merge". If neither works
-        # (setting off, or a required review), the PR stays open.
+        # Queue first. Where checks are required they haven't run yet, so a
+        # direct merge is refused and GitHub logs a failed ruleset evaluation
+        # for a push to the default branch: one per repo every Monday (30 on
+        # 2026-12-14, 32 on 2026-12-21), which read as blocked pushes in the
+        # security digest. `--auto` merges at once when nothing is pending,
+        # and needs the repo setting "Allow auto-merge". GitHub refuses to
+        # queue a PR that is already mergeable, so then merge directly. If
+        # neither works (setting off, or a required review), the PR stays open.
         run: |
-          if gh pr merge "$PR" --repo "$REPO" --squash --delete-branch; then
-            exit 0
-          fi
           if gh pr merge "$PR" --repo "$REPO" --squash --delete-branch --auto; then
-            echo "Docs PR #$PR will merge when its required checks pass." >> "$GITHUB_STEP_SUMMARY"
+            echo "Docs PR #$PR merges when its required checks pass (now, if none are pending)." >> "$GITHUB_STEP_SUMMARY"
+          elif gh pr merge "$PR" --repo "$REPO" --squash --delete-branch; then
+            exit 0
           else
             echo "::warning::Docs PR #$PR could not merge now or queue auto-merge (repo setting 'Allow auto-merge' off, or a required review) — left open for a human to merge."
           fi

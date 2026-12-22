@@ -179,7 +179,45 @@ def test_auto_merge_targets_the_documented_repo_not_the_caller():
     assert step["run"].count('--repo "$REPO"') == 2
 
 
-def run_gate(tmp_path, bedrock_key, environment, repo="psd401/psd-standards-canary"):
+def run_merge(tmp_path, auto, direct):
+    """Runs the merge step with a fake gh whose --auto and direct merges exit as given; returns (proc, gh calls)."""
+    calls = tmp_path / "calls"
+    calls.write_text("")
+    gh = tmp_path / "gh"
+    gh.write_text(f'#!/bin/sh\necho "$*" >> "{calls}"\ncase "$*" in *--auto*) exit {auto} ;; *) exit {direct} ;; esac\n')
+    gh.chmod(0o755)
+    script = tmp_path / "merge.sh"
+    script.write_text(step_named("Auto-merge docs PR")["run"])
+    env = {
+        "PATH": f"{tmp_path}:{os.environ['PATH']}",
+        "PR": "7",
+        "REPO": "psd401/x",
+        "GITHUB_STEP_SUMMARY": str(tmp_path / "summary"),
+    }
+    proc = subprocess.run(["bash", "-e", str(script)], cwd=tmp_path, env=env, capture_output=True, text=True)
+    return proc, calls.read_text().splitlines()
+
+
+def test_merge_queues_first_so_no_refused_push_is_logged(tmp_path):
+    proc, calls = run_merge(tmp_path, auto=0, direct=0)
+    assert proc.returncode == 0
+    assert len(calls) == 1 and calls[0].endswith("--auto")
+
+
+def test_merge_falls_back_to_a_direct_merge(tmp_path):
+    proc, calls = run_merge(tmp_path, auto=1, direct=0)
+    assert proc.returncode == 0
+    assert len(calls) == 2 and "--auto" not in calls[1]
+    assert "::warning::" not in proc.stdout
+
+
+def test_merge_leaves_the_pr_open_when_both_are_refused(tmp_path):
+    proc, _ = run_merge(tmp_path, auto=1, direct=1)
+    assert proc.returncode == 0
+    assert "::warning::" in proc.stdout
+
+
+def run_gate(tmp_path, bedrock_key, environment, repo="psd401/psd-standards-canary", app_key_set="true"):
     script = tmp_path / "gate.sh"
     script.write_text(step_named("Check provider secret and skip wiki-only pushes")["run"])
     output = tmp_path / "output"
@@ -189,6 +227,7 @@ def run_gate(tmp_path, bedrock_key, environment, repo="psd401/psd-standards-cana
         "GITHUB_OUTPUT": str(output),
         "GITHUB_STEP_SUMMARY": str(tmp_path / "summary"),
         "BEDROCK_KEY": bedrock_key,
+        "APP_KEY_SET": app_key_set,
         "EVENT": "schedule",
         "BEFORE": "",
         "AFTER": "",
@@ -217,3 +256,21 @@ def test_gate_passes_the_target_repo_name_to_the_token_steps(tmp_path):
     assert proc.returncode == 0
     assert "configured=true" in out
     assert "repo_name=psd-standards-canary" in out
+
+
+def test_gate_skips_quietly_once_the_app_key_is_taken_from_the_repo(tmp_path):
+    proc, out = run_gate(tmp_path, "not-a-key", "", app_key_set="false")
+    assert proc.returncode == 0
+    assert "configured=false" in out
+
+
+def test_gate_fails_without_the_app_key_when_an_environment_is_named(tmp_path):
+    proc, out = run_gate(tmp_path, "not-a-key", "openwiki", app_key_set="false")
+    assert proc.returncode != 0
+    assert "PSD_AUTOMATION_APP_PRIVATE_KEY is empty in environment 'openwiki'" in proc.stdout
+    assert "configured=" not in out
+
+
+def test_gate_never_holds_the_app_key_itself():
+    env = step_named("Check provider secret and skip wiki-only pushes")["env"]
+    assert env["APP_KEY_SET"] == "${{ secrets.PSD_AUTOMATION_APP_PRIVATE_KEY != '' }}"
