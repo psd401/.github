@@ -41,7 +41,8 @@ comment. Minor notes are your call.
 - It can't review a PR that changes the workflow file that calls it (usually
   `.github/workflows/claude-review.yml`). A PR that changes only that file passes
   without a review. A PR that changes it along with other files fails the check:
-  move the workflow change into its own PR.
+  move the workflow change into its own PR. The one exception is the nightly promotion
+  from `develop` to `main` that the psd-automation app opens; it is reviewed.
 
 ## license-check
 
