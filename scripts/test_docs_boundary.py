@@ -65,7 +65,8 @@ class Repo:
 
 class Findings(unittest.TestCase):
     def kinds(self, repo: Repo, *domains: str) -> list[tuple[str, int, str]]:
-        return db.findings(repo.path, list(domains))
+        # These tests check which values are found; lone-mac (the inventory threshold) has its own tests.
+        return db.findings(repo.path, list(domains), opts=db.Options(parts=["-lone-mac"]))
 
     def test_private_addresses_and_macs_outside_restricted(self) -> None:
         r = Repo()
@@ -151,7 +152,7 @@ class Findings(unittest.TestCase):
         r.write("a.md", f"{ADDR}\n{MAC}\nssh core1.net.example.org\n{ADDR} {MAC} core1.net.example.org\nfd12:3456::1\n")
         r.commit()
         parts: dict[tuple[str, int], list[str]] = {}
-        found = db.findings(r.path, ["example.org"], parts=parts)
+        found = db.findings(r.path, ["example.org"], parts=parts, opts=db.Options(parts=["-lone-mac"]))
         self.assertEqual(parts, {("a.md", 1): ["address"], ("a.md", 2): ["mac"], ("a.md", 3): ["hostname"],
                                  ("a.md", 4): ["address", "mac", "hostname"], ("a.md", 5): ["address"]})
         self.assertEqual(sorted(parts), sorted((f, n) for f, n, kind in found if kind == "restricted"))
@@ -172,7 +173,7 @@ class PullRequestMode(unittest.TestCase):
         base = r.commit()
         r.write("b.md", f"line one\n![x](https://example.com/a.png)\n{MAC}\n")
         r.commit()
-        code, out = r.run("--base", base)
+        code, out = r.run("--base", base, "--parts", "-lone-mac")
         self.assertEqual(code, 1, out)
         self.assertIn("::error file=b.md,line=2::", out)
         self.assertIn("::error file=b.md,line=3::", out)
@@ -235,7 +236,7 @@ class ListEntries(unittest.TestCase):
         base = r.commit()
         r.write("new.md", f"{ADDR}\nssh core1.net.example.org\n")
         r.commit()
-        code, out = r.run("--base", base, "--domain", "example.org")
+        code, out = r.run("--base", base, "--domain", "example.org", "--parts", "-lone-mac")
         self.assertEqual(code, 1, out)
         self.assertIn('::error file=new.md,line=1::restricted network detail outside docs/restricted/: '
                       'a private IP address (restricted list entry "IP addresses");', out)
@@ -366,9 +367,10 @@ class Parts(unittest.TestCase):
         r = Repo()
         r.write("a.md", f"{ADDR}\n{MAC}\n")
         r.commit()
-        self.assertEqual(self.kinds(r), [("a.md", 1, "restricted"), ("a.md", 2, "restricted")])
+        self.assertEqual(self.kinds(r), [("a.md", 1, "restricted")])          # one MAC: lone-mac clears it
+        self.assertEqual(self.kinds(r, parts=["-lone-mac"]), [("a.md", 1, "restricted"), ("a.md", 2, "restricted")])
         self.assertEqual(self.kinds(r, parts=["-mac"]), [("a.md", 1, "restricted")])
-        self.assertEqual(self.kinds(r, parts=["-address"]), [("a.md", 2, "restricted")])
+        self.assertEqual(self.kinds(r, parts=["-address", "-lone-mac"]), [("a.md", 2, "restricted")])
 
     def test_unknown_part_is_refused(self) -> None:
         r = Repo()
@@ -394,8 +396,31 @@ class Parts(unittest.TestCase):
         r.write("t.py", 'A = "aa:bb:cc:dd:ee:ff"\nB = "00:11:22:33:44:55"\nC = "1111.1111.1111"\n'
                         f'D = "de:ad:be:ef:00:01"\nE = "{MAC}"\n')
         r.commit()
-        self.assertEqual(self.kinds(r), [("t.py", 5, "restricted")])
-        self.assertEqual(len(self.kinds(r, parts=["-pattern-mac"])), 5)
+        self.assertEqual(self.kinds(r, parts=["-lone-mac"]), [("t.py", 5, "restricted")])
+        self.assertEqual(len(self.kinds(r, parts=["-pattern-mac", "-lone-mac"])), 5)
+        # Patterned MACs don't count toward an inventory: one real MAC is left, and lone-mac clears it.
+        self.assertEqual(self.kinds(r), [])
+
+    def test_lone_mac_is_not_an_inventory(self) -> None:
+        # CIO ruling 2026-12-21 (psd-dev-standards#468, decision 3): a MAC is restricted only in a device inventory.
+        macs = [":".join(("00", "1a", "2b", "3c", "4d", f"{i:02x}")) for i in (0x51, 0x62, 0x73)]
+        r = Repo()
+        r.write("note.md", f"the old NIC was {macs[0]}\n")
+        r.write("two.md", f"swap {macs[0]} for {macs[1]}\nthen {macs[1]} again\n")
+        r.write("inventory.csv", "".join(f"ap-{i},{m}\n" for i, m in enumerate(macs)))
+        r.write("dupes.md", f"{macs[0]}\n{macs[0]}\n{macs[0]}\n")
+        r.write("allowed.md", f"{macs[0]}\n{macs[1]}\n{macs[2]} docs-boundary: allow\n")
+        r.commit()
+        self.assertEqual(self.kinds(r), [("inventory.csv", n, "restricted") for n in (1, 2, 3)])
+        self.assertEqual(len(self.kinds(r, parts=["-lone-mac"])), 11)
+
+    def test_lone_mac_leaves_other_kinds_on_the_line(self) -> None:
+        r = Repo()
+        r.write("a.md", f"{ADDR} {MAC} tcp/8443\n{MAC} tcp/8443\n")
+        r.commit()
+        parts: dict[tuple[str, int], list[str]] = {}
+        db.findings(r.path, [], parts=parts, opts=db.Options())
+        self.assertEqual(parts, {("a.md", 1): ["address", "port-path"]})
 
     def test_public_host_list_clears_a_listed_name(self) -> None:
         r = Repo()
@@ -428,6 +453,7 @@ class Parts(unittest.TestCase):
                 "secret://bitwarden/Vendor%20Accounts/example-vendor-console#password",
                 "the form is `secret://<store>/<item>`, and a tool refuses input with secret:// in it",
                 "(see secret://keychain/BOOKSTACK_TOKEN).", "write secret://... where the value would go",
+                'B{"a command contains secret://?"}', "is it secret://keychain/BOOKSTACK_TOKEN?",
                 'assert refuses("secret://bitwarden/example")',
                 # A regular expression for the form is prose about the form, not a locator.
                 "the forms: `^secret://(keychain|actions)/[A-Z][A-Z0-9_]*$`",
@@ -439,7 +465,7 @@ class Parts(unittest.TestCase):
         r.write(".openwikiignore", "docs/restricted/\n")
         r.commit()
         self.assertEqual(self.kinds(r), [("docs/restricted/plan.md", 1, "locator")]
-                         + [("docs/runbook.md", n, "locator") for n in (11, 12, 13)])
+                         + [("docs/runbook.md", n, "locator") for n in (13, 14, 15)])
         self.assertEqual(self.kinds(r, parts=["-locator"]), [])
 
     def test_person_is_a_commit_author_outside_a_dated_attribution(self) -> None:
@@ -456,6 +482,20 @@ class Parts(unittest.TestCase):
         r.commit()
         self.assertEqual(self.kinds(r), [])
         self.assertEqual(self.kinds(r, parts=["person"]), [("notes.md", 1, "person"), ("notes.md", 2, "person")])
+
+    def test_person_hyphen_unrelated_date_and_capitals(self) -> None:
+        # CIO ruling 2026-12-21 (psd-dev-standards#468, decision 8): the three gaps read in v1.27.0.
+        r = Repo()
+        r.write("notes.md", "Jordan-authored runbook\n"
+                            "Jordan-Lee is someone else\n"
+                            "JORDAN SAMPLE owns the firewall\n"
+                            "ask Jordan about the 2026-12-01 upgrade\n"
+                            "Decided (Jordan, 2026-12-01): keep both\n"
+                            "Jordan's ruling of 2026-12-01 stands\n"
+                            "2026-12-01: Jordan Sample approved it\n")
+        r.commit()
+        self.assertEqual(self.kinds(r, parts=["person"], people=["Jordan Sample"]),
+                         [("notes.md", n, "person") for n in (1, 3, 4)])
 
     def test_person_from_a_list_the_caller_passes(self) -> None:
         r = Repo()

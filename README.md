@@ -26,6 +26,7 @@ jobs:
 ```
 
 - Pin a release SHA, like every reusable. The schema and the hash-locked validator deps (`tools/iac/requirements.txt`) load from that same commit (`job.workflow_sha`), so a pinned caller never runs `main`'s schema.
+- On a run Dependabot triggers, the check skips itself and passes: Actions gives those runs no `PSD_ENV_FILE_CONTENTS`. For anyone else an empty secret still fails.
 - Pass the secret by name; don't use `secrets: inherit`. The job needs only `contents: read`.
 - Run the tests locally: `uv run --no-project --with-requirements tools/iac/requirements-test.txt -- pytest scripts/iac`.
 

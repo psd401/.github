@@ -15,6 +15,30 @@ resource "aws_dynamodb_table" "this" {
     }
   }
 
+  # Each index's keys go in key_schema blocks; the provider marks the index's hash_key and range_key
+  # arguments deprecated in favor of key_schema (hashicorp/aws dynamodb_table docs, 6.68.0).
+  dynamic "global_secondary_index" {
+    for_each = var.global_secondary_indexes
+    content {
+      name               = global_secondary_index.value.name
+      projection_type    = global_secondary_index.value.projection_type
+      non_key_attributes = global_secondary_index.value.non_key_attributes
+
+      key_schema {
+        attribute_name = global_secondary_index.value.hash_key
+        key_type       = "HASH"
+      }
+
+      dynamic "key_schema" {
+        for_each = global_secondary_index.value.range_key == null ? [] : [global_secondary_index.value.range_key]
+        content {
+          attribute_name = key_schema.value
+          key_type       = "RANGE"
+        }
+      }
+    }
+  }
+
   dynamic "ttl" {
     for_each = var.ttl_attribute == null ? [] : [1]
     content {

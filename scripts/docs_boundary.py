@@ -21,14 +21,21 @@ Reads every file git tracks in REPO and reports:
               (a firmware version such as 10.9.8.7_65432) is not an address.
               The RFC 7042 documentation MACs (00:00:5E:00:53:xx and
               01:00:5E:90:10:xx) are the made-up MACs to use and are not
-              findings; every other MAC is, a randomized one included
+              findings. A MAC is restricted only as part of a device inventory
+              (CIO ruling 2026-12-21, psd-dev-standards#468): a file with fewer
+              than 3 distinct real MACs has none reported (the lone-mac part).
+              In an inventory every MAC is, a randomized one included
   locator     a secret:// locator that names an item and matches none of the three
               forms of standards/04 rule 26. Read in every file, docs/restricted/
               included; the allow marker does not apply
   person      only with the person part: the name of a person who commits to this
-              repo or is on the --people list, full or first name alone, with no
-              date beside it (standards/04 rule 19 and its dated-attribution
-              exception). Licence and notice files and docs/restricted/ are not read
+              repo or is on the --people list, full or first name alone, as written
+              or in capitals, outside a dated attribution: the date must sit right
+              beside the name, as in "(Name, 2026-12-01)" or "Name, 2026-12-01"
+              (standards/04 rule 19 and its dated-attribution exception; CIO
+              ruling 2026-12-21, psd-dev-standards#468). A name joined to a word
+              by a hyphen ("Name-authored") counts; a hyphenated surname does not
+              match a name on its own. Licence and notice files and docs/restricted/ are not read
   wiki-ignore docs/restricted/ exists but .openwikiignore doesn't list it
   image       a Markdown image whose source is an outside URL (standards/22
               rule 3: an image lives with the document that uses it). Status
@@ -71,6 +78,8 @@ never failing).
     test-ipv6     clears any private IPv6 address in a test file, unless subnets.json holds
                   an IPv6 prefix that contains it
     pattern-mac   clears a MAC whose bytes repeat or count (aa:bb:cc:dd:ee:ff)
+    lone-mac      clears every MAC in a file with fewer than 3 distinct real MACs: one MAC is
+                  not a device inventory (CIO ruling 2026-12-21, psd-dev-standards#468)
     certificate   a certificate that names a private address or a --domain host
     account       a domain account, Kerberos principal or directory name (--domain, --netbios)
     locator       the locator kind above
@@ -184,6 +193,7 @@ PARTS = {
     # Clearing parts: they take a finding away.
     "version": ("clears", "a software or firmware version is not an address", ""),
     "pattern-mac": ("clears", "a MAC address with an obvious made-up pattern is not a finding", ""),
+    "lone-mac": ("clears", "a MAC address outside a device inventory (3 or more in a file) is not a finding", ""),
     "address-plan": ("clears", "a private address outside the district's address plan is not a finding", ""),
     "textbook": ("clears", "a textbook or patterned private address in a test file is not a finding", ""),
     "test-ipv6": ("clears", "a private IPv6 address in a test file is not a finding, unless the plan holds it", ""),
@@ -193,7 +203,7 @@ PARTS = {
 }
 # On unless switched off. The rest wait for a ruling or an input (see --parts and the PR that added them).
 DEFAULT_PARTS = ("address", "mac", "hostname", "certificate", "account", "port-path", "live-state", "version",
-                 "textbook", "test-ipv6", "pattern-mac", "locator")
+                 "textbook", "test-ipv6", "pattern-mac", "lone-mac", "locator")
 RIDERS = ("port-path", "live-state")
 # Which fact each part needs; a part that is on without it is reported as not run.
 NEEDS_FACT = {"address-plan": "subnets", "address-prefix": "subnets", "device-name": "devices",
@@ -234,8 +244,13 @@ LOCATOR_PATTERN = re.compile(r"[(\[{*$]")
 LOCATOR_PROSE = re.compile(r"(?i)secret://(?:$|\.\.\.|store/item)|<|example")
 PERSON_NAME = re.compile(r"[A-Z][a-z]+(?: [A-Z]\.?)? [A-Z][A-Za-z'-]+")
 NOT_A_PERSON = re.compile(r"(?i)bot\b|\bactions?\b|github|claude|dependabot|copilot")
-DATE = re.compile(r"\b20\d\d-\d\d-\d\d\b")
-DATE_REACH = 40
+DATE = r"20\d\d-\d\d-\d\d\b"
+# A dated attribution: the date sits right beside the name ("Name, 2026-12-01", "(Name, 2026-12-01)",
+# "Name's ruling of 2026-12-01", "2026-12-01: Name"). Any other date on the line does not clear the name.
+DATE_AFTER = re.compile(r"(?:['\u2019]s)?[\s,:;()\[\]/\u2013\u2014-]{0,4}(?:(?:ruling|decision) )?(?:on |of )?" + DATE)
+DATE_BEFORE = re.compile(r"\b" + DATE + r"[\s,:;()\[\]/\u2013\u2014-]{1,4}$")
+# Lines with a real MAC that make a file a device inventory (CIO ruling 2026-12-21).
+INVENTORY_MIN = 3
 COPYRIGHT = re.compile(r"(?i)copyright|\(c\)|©")
 MADE_UP_ACCOUNT = re.compile(r"(?i)(?:svc[-_.])?(?:test|example)|jdoe")
 DIRECTORY_NAME = re.compile(r"(?i)\b(?:CN|OU)=[^,=\n\"']{1,64},")
@@ -346,14 +361,20 @@ def is_private_range(line: str, m: re.Match) -> bool:
     return bool(length) and line.startswith(length, m.end()) and not line[m.end() + len(length):][:1].isdigit()
 
 
-def has_real_mac(line: str, skip_pattern: bool = False) -> bool:
-    """True when the line holds a MAC address outside the documentation ranges."""
+def real_macs(line: str, skip_pattern: bool = False) -> set[str]:
+    """The MAC addresses on the line outside the documentation ranges, as twelve hex digits."""
+    out = set()
     for pattern in (MAC, MAC_DOTTED):
         for m in pattern.finditer(line):
             digits = re.sub(r"[^0-9a-f]", "", m.group(0).lower())
             if not digits.startswith(DOC_MAC_PREFIXES) and not (skip_pattern and pattern_mac(digits)):
-                return True
-    return False
+                out.add(digits)
+    return out
+
+
+def has_real_mac(line: str, skip_pattern: bool = False) -> bool:
+    """True when the line holds a MAC address outside the documentation ranges."""
+    return bool(real_macs(line, skip_pattern))
 
 
 def restricted_parts(line: str, hosts: list[re.Pattern[str]]) -> list[str]:
@@ -484,8 +505,12 @@ class Scanner:
         self.vlan_ids = {name: vid for vid, name in (facts.vlans or {}).items()}
         self.rules = facts.acl_rules if "rule-content" in self.on else None
         people = [a for a in list(authors) + opts.people if PERSON_NAME.fullmatch(a) and not NOT_A_PERSON.search(a)]
-        words = _alternation(set(people) | {a.split()[0] for a in people if len(a.split()[0]) >= 3})
-        self.people = re.compile(r"(?<![\w-])(?:" + words + r")(?![\w-])") if words and "person" in self.on else None
+        names = set(people) | {a.split()[0] for a in people if len(a.split()[0]) >= 3}
+        words = _alternation(names | {n.upper() for n in names})
+        # A hyphen and a lower-case word after the name ("Name-authored") still names the person; a hyphen and a
+        # capital is a hyphenated surname, someone else.
+        self.people = (re.compile(r"(?<![\w-])(?:" + words + r")(?!\w|-[A-Z])")
+                       if words and "person" in self.on else None)
 
     def _in_plan(self, text: str, plan) -> bool:
         try:
@@ -651,7 +676,7 @@ class Scanner:
     def locator(self, line: str) -> bool:
         """True when the line holds a secret:// locator that names an item and matches none of rule 26's forms."""
         for m in LOCATOR.finditer(line):
-            token = m.group(0).rstrip(".:")
+            token = m.group(0).rstrip(".:?!")
             if line[:m.start()].endswith("^") or LOCATOR_PATTERN.search(token):
                 continue                            # a regular expression for the form, not a locator
             if not LOCATOR_PROSE.search(token) and not any(f.fullmatch(token) for f in LOCATOR_FORMS):
@@ -659,10 +684,10 @@ class Scanner:
         return False
 
     def person(self, line: str) -> bool:
-        """True when the line names a commit author of this repo with no date beside the name."""
+        """True when the line names a commit author of this repo outside a dated attribution."""
         if COPYRIGHT.search(line):
             return False
-        return any(not DATE.search(line[max(0, m.start() - DATE_REACH):m.end() + DATE_REACH])
+        return any(not DATE_AFTER.match(line, m.end()) and not DATE_BEFORE.search(line[:m.start()])
                    for m in self.people.finditer(line))
 
 
@@ -713,8 +738,16 @@ def findings(repo: Path, domains: list[str], cloud_ids: bool = False,
             for n in scan.certificates(text):
                 out.append((rel, n, "restricted"))
                 parts[(rel, n)] = ["certificate"] + live
-        for n, line in enumerate(text.splitlines(), 1):
+        lines = text.splitlines()
+        # One MAC is not a device inventory: below INVENTORY_MIN distinct real MACs, the file's MACs are cleared.
+        lone_mac = "lone-mac" in opts.on and not restricted and len(set().union(
+            *(real_macs(ln, "pattern-mac" in opts.on) for ln in lines if ALLOW not in ln))) < INVENTORY_MIN
+        for n, line in enumerate(lines, 1):
             here = scan.restricted(line, test) if not restricted and ALLOW not in line else []
+            if lone_mac and "mac" in here:
+                here = [p for p in here if p != "mac"]
+                if all(p in RIDERS for p in here):
+                    here = []
             if here:
                 out.append((rel, n, "restricted"))
                 parts[(rel, n)] = here + live
