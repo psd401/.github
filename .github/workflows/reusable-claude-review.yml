@@ -163,7 +163,7 @@ jobs:
         continue-on-error: true
         # Sonnet 5.5 needs Claude Code >= 2.1.280. The version stays a bare comment
         # so Dependabot keeps it current; #68 left it at v1.0.265 on v1.0.269.
-        uses: anthropics/claude-code-action@d305b0f28abc435c6c13fb5a49abec683fbfc74f # v1.0.296
+        uses: anthropics/claude-code-action@bbf0250c9672175517039bce8e01e0ec1dfc7b23 # v1.0.298
         env:
           AWS_REGION: us-west-2
           AWS_BEARER_TOKEN_BEDROCK: ${{ secrets.BEDROCK_API_KEY }}
