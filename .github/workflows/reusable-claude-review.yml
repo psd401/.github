@@ -176,8 +176,9 @@ jobs:
           github_token: ${{ github.token }}
           # psd-automation is the org's own GitHub App. It opens cte-budget's
           # nightly develop -> main promotion, which needs a real review: the
-          # skip workflow passes only Dependabot's own PRs (CIO, 2026-12-18).
-          # Name each bot; never "*" (CIO, 2026-12-22).
+          # skip workflow passes only Dependabot's own PRs. Reviewing it was
+          # approved by the CIO, 2026-12-22. List each bot by name: "*" would
+          # accept any app.
           allowed_bots: "dependabot,psd-automation"
           prompt: |
             Review pull request #${{ github.event.pull_request.number }} in
