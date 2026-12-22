@@ -15,7 +15,7 @@ caller's files and leaves `.terraform/` out, so a skip in a module pulled by git
 | `lambda` | ARM64 function, X-Ray, reserved concurrency, env vars on the key, its log group (30 or 90 days, on the key), a dead-letter queue on the key, and one inline policy on the runtime role for those | CKV_AWS_50, 115, 116, 173, 158, 66, 27 |
 | `sns-topic` | A topic on the key | CKV_AWS_26 |
 | `dynamodb-table` | On-demand table on the key, point-in-time recovery, deletion protection, `prevent_destroy`, a `psd:backup` tag from `tags`, optional global secondary indexes | CKV_AWS_119, CKV_AWS_28 |
-| `s3-bucket` | Bucket on the key with a bucket key, versioning, noncurrent-version expiry, multipart abort, no public access, TLS only, access logs to the account's log bucket, `prevent_destroy`, a `psd:backup` tag from `tags` | CKV_AWS_145, 18, 21, CKV2_AWS_6, 61 |
+| `s3-bucket` | Bucket on the key with a bucket key, versioning, noncurrent-version expiry, optional current-version expiry (`current_version_days`), multipart abort, no public access, TLS only, access logs to the account's log bucket, `prevent_destroy`, a `psd:backup` tag from `tags` | CKV_AWS_145, 18, 21, CKV2_AWS_6, 61 |
 
 ## Use
 

@@ -59,6 +59,16 @@ resource "aws_s3_bucket_lifecycle_configuration" "this" {
     status = "Enabled"
     filter {}
 
+    # Optional expiry of current versions (AWS S3 User Guide, "Lifecycle configuration elements" and
+    # "Examples of S3 Lifecycle configurations", read 2026-12-21): on a versioned bucket it adds a delete
+    # marker, and S3 removes expired delete markers itself when the rule uses Days.
+    dynamic "expiration" {
+      for_each = var.current_version_days == null ? [] : [var.current_version_days]
+      content {
+        days = expiration.value
+      }
+    }
+
     noncurrent_version_expiration {
       noncurrent_days = var.noncurrent_version_days
     }
