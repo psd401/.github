@@ -22,6 +22,19 @@ until it is released.
 3. Open a PR updating the pins in `workflow-templates/` to the new SHA and
    version (Dependabot doesn't scan that folder).
 
+## When to release
+
+Once a week, on Monday, with everything merged since the last release. Each
+release opens a pin-bump PR in every calling repo, so ten releases in a week is
+ten rounds of PRs and CI runs across the org (23 releases from 2026-12-13 to
+2026-12-22). Release sooner only for:
+
+- a security fix, or
+- a reusable that is failing in callers because of the last release.
+
+A release sent out to test something goes to `psd-standards-canary` first, by
+pinning that repo to the commit SHA on `main`; it needs no release.
+
 ## Which number to bump
 
 | Bump | When | Examples |
